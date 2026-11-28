@@ -28,7 +28,9 @@ class VectorMatch:
 class VectorStore(Protocol):
     """Store immutable vector generations; metadata decides which one is active."""
 
-    def stage(self, generation: str, chunks: Sequence[VectorChunk]) -> None: ...
+    def stage(self, generation: str, chunks: Sequence[VectorChunk]) -> None:
+        """Return only once the staged generation is queryable."""
+        ...
 
     def reuse(self, generation: str, paths: Set[str]) -> list[VectorChunk]: ...
 
@@ -43,7 +45,15 @@ class VectorStore(Protocol):
     def discard(self, generation: str) -> None: ...
 
 
-def create_vector_store(provider: str, path: Path, *, url: str | None = None) -> VectorStore:
+def create_vector_store(
+    provider: str,
+    path: Path,
+    *,
+    url: str | None = None,
+    azure_endpoint: str | None = None,
+    azure_index: str | None = None,
+    azure_api_key: str | None = None,
+) -> VectorStore:
     """Create the selected vector store."""
     if provider == "lancedb":
         return LanceVectorStore(path)
@@ -59,7 +69,17 @@ def create_vector_store(provider: str, path: Path, *, url: str | None = None) ->
                 "pgvector requires the optional psycopg driver. Run `uv sync --group postgres`."
             ) from None
         return PgVectorStore(url)
-    raise ValueError(f"Unsupported vector provider {provider!r}; expected 'lancedb' or 'pgvector'.")
+    if provider == "azure_search":
+        from docter_mcp.config import validate_azure_search_settings
+        from docter_mcp.indexing.azure_search import AzureSearchVectorStore
+
+        validate_azure_search_settings(azure_endpoint, azure_index, azure_api_key)
+        assert azure_endpoint and azure_index and azure_api_key
+        return AzureSearchVectorStore(path.parent, azure_endpoint, azure_index, azure_api_key)
+    raise ValueError(
+        f"Unsupported vector provider {provider!r}; expected 'lancedb', 'pgvector', "
+        "or 'azure_search'."
+    )
 
 
 def _hit(row: dict[str, Any], score: float) -> SearchHit:

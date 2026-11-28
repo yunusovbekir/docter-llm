@@ -150,6 +150,27 @@ def test_pgvector_url_is_independent_and_redacted(monkeypatch: pytest.MonkeyPatc
     assert "DOCTER_INDEX_VECTOR_URL" not in Settings().mcp_env
 
 
+def test_azure_search_forwards_only_its_vector_settings(monkeypatch: pytest.MonkeyPatch) -> None:
+    azure_env = {
+        "DOCTER_AZURE_SEARCH_ENDPOINT": "https://example.search.windows.net",
+        "DOCTER_AZURE_SEARCH_INDEX": "vectors",
+        "DOCTER_AZURE_SEARCH_API_KEY": "test-admin-key",
+    }
+    monkeypatch.setenv("DOCTER_INDEX_VECTOR_URL", "postgresql://unused")
+    for name, value in azure_env.items():
+        monkeypatch.setenv(name, value)
+    assert not (azure_env.keys() & Settings().mcp_env.keys())
+    monkeypatch.setenv("DOCTER_INDEX_VECTOR_PROVIDER", "azure_search")
+    settings = Settings()
+    assert settings.mcp_env == {
+        "DOCTER_INDEX_METADATA_PROVIDER": "sqlite",
+        "DOCTER_INDEX_VECTOR_PROVIDER": "azure_search",
+        **azure_env,
+    }
+    assert "test-admin-key" not in repr(settings)
+    assert "azure_search_api_key" not in settings.model_dump()
+
+
 def test_fixed_configuration_is_not_loaded_from_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

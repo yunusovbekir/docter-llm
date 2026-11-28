@@ -80,9 +80,12 @@ class Settings(BaseSettings):
     frontend_dist_dir: Path = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     mcp_command: str = "uv run docter-mcp"
     index_metadata_provider: Literal["sqlite", "postgres"] = "sqlite"
-    index_vector_provider: Literal["lancedb", "pgvector"] = "lancedb"
+    index_vector_provider: Literal["lancedb", "pgvector", "azure_search"] = "lancedb"
     index_metadata_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
     index_vector_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    azure_search_endpoint: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    azure_search_index: str | None = None
+    azure_search_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
 
     @model_validator(mode="after")
     def _check_index_urls(self) -> "Settings":
@@ -105,6 +108,13 @@ class Settings(BaseSettings):
             raise ValueError(
                 "The pgvector provider requires DOCTER_INDEX_VECTOR_URL "
                 "with a postgresql:// or postgres:// scheme."
+            )
+        if self.index_vector_provider == "azure_search" and not all(
+            self._azure_search_env.values()
+        ):
+            raise ValueError(
+                "The azure_search vector provider requires DOCTER_AZURE_SEARCH_ENDPOINT, "
+                "DOCTER_AZURE_SEARCH_INDEX, and DOCTER_AZURE_SEARCH_API_KEY."
             )
         return self
 
@@ -142,6 +152,18 @@ class Settings(BaseSettings):
         return shlex.split(self.mcp_command)
 
     @property
+    def _azure_search_env(self) -> dict[str, str]:
+        return {
+            "DOCTER_AZURE_SEARCH_ENDPOINT": (
+                self.azure_search_endpoint.get_secret_value() if self.azure_search_endpoint else ""
+            ),
+            "DOCTER_AZURE_SEARCH_INDEX": self.azure_search_index or "",
+            "DOCTER_AZURE_SEARCH_API_KEY": (
+                self.azure_search_api_key.get_secret_value() if self.azure_search_api_key else ""
+            ),
+        }
+
+    @property
     def mcp_env(self) -> dict[str, str]:
         """Additional environment variables explicitly forwarded to the MCP process."""
         env: dict[str, str] = {
@@ -152,6 +174,8 @@ class Settings(BaseSettings):
             env["DOCTER_INDEX_METADATA_URL"] = self.index_metadata_url.get_secret_value()
         if self.index_vector_provider == "pgvector" and self.index_vector_url is not None:
             env["DOCTER_INDEX_VECTOR_URL"] = self.index_vector_url.get_secret_value()
+        if self.index_vector_provider == "azure_search":
+            env.update(self._azure_search_env)
         return env
 
     @property
