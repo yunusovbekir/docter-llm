@@ -1,5 +1,6 @@
 """Application settings loaded from the environment (prefix ``DOCTER_``)."""
 
+import os
 import shlex
 from functools import lru_cache
 from pathlib import Path
@@ -12,6 +13,27 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 LogLevel = Literal["CRITICAL", "ERROR", "WARNING", "INFO", "DEBUG"]
+
+_AWS_CREDENTIAL_ENV = (
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "AWS_SECURITY_TOKEN",
+    "AWS_PROFILE",
+    "AWS_DEFAULT_PROFILE",
+    "AWS_CONFIG_FILE",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "AWS_ROLE_ARN",
+    "AWS_ROLE_SESSION_NAME",
+    "AWS_WEB_IDENTITY_TOKEN_FILE",
+    "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+    "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    "AWS_CONTAINER_AUTHORIZATION_TOKEN",
+    "AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE",
+    "AWS_EC2_METADATA_DISABLED",
+    "AWS_REGION",
+    "AWS_DEFAULT_REGION",
+)
 
 
 def _default_data_dir() -> Path:
@@ -80,12 +102,15 @@ class Settings(BaseSettings):
     frontend_dist_dir: Path = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     mcp_command: str = "uv run docter-mcp"
     index_metadata_provider: Literal["sqlite", "postgres"] = "sqlite"
-    index_vector_provider: Literal["lancedb", "pgvector", "azure_search"] = "lancedb"
+    index_vector_provider: Literal["lancedb", "pgvector", "azure_search", "opensearch"] = "lancedb"
     index_metadata_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
     index_vector_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
     azure_search_endpoint: SecretStr | None = Field(default=None, repr=False, exclude=True)
     azure_search_index: str | None = None
     azure_search_api_key: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    opensearch_endpoint: SecretStr | None = Field(default=None, repr=False, exclude=True)
+    opensearch_region: str | None = None
+    opensearch_index: str | None = None
 
     @model_validator(mode="after")
     def _check_index_urls(self) -> "Settings":
@@ -115,6 +140,11 @@ class Settings(BaseSettings):
             raise ValueError(
                 "The azure_search vector provider requires DOCTER_AZURE_SEARCH_ENDPOINT, "
                 "DOCTER_AZURE_SEARCH_INDEX, and DOCTER_AZURE_SEARCH_API_KEY."
+            )
+        if self.index_vector_provider == "opensearch" and not all(self._opensearch_env.values()):
+            raise ValueError(
+                "The opensearch vector provider requires DOCTER_OPENSEARCH_ENDPOINT, "
+                "DOCTER_OPENSEARCH_REGION, and DOCTER_OPENSEARCH_INDEX."
             )
         return self
 
@@ -164,6 +194,16 @@ class Settings(BaseSettings):
         }
 
     @property
+    def _opensearch_env(self) -> dict[str, str]:
+        return {
+            "DOCTER_OPENSEARCH_ENDPOINT": (
+                self.opensearch_endpoint.get_secret_value() if self.opensearch_endpoint else ""
+            ),
+            "DOCTER_OPENSEARCH_REGION": self.opensearch_region or "",
+            "DOCTER_OPENSEARCH_INDEX": self.opensearch_index or "",
+        }
+
+    @property
     def mcp_env(self) -> dict[str, str]:
         """Additional environment variables explicitly forwarded to the MCP process."""
         env: dict[str, str] = {
@@ -176,6 +216,11 @@ class Settings(BaseSettings):
             env["DOCTER_INDEX_VECTOR_URL"] = self.index_vector_url.get_secret_value()
         if self.index_vector_provider == "azure_search":
             env.update(self._azure_search_env)
+        if self.index_vector_provider == "opensearch":
+            env.update(self._opensearch_env)
+            env.update(
+                {name: os.environ[name] for name in _AWS_CREDENTIAL_ENV if name in os.environ}
+            )
         return env
 
     @property

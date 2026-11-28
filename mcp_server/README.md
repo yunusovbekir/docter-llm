@@ -120,11 +120,14 @@ The shared contract's immutable protocol definitions remain unchanged.
 | `DOCSMITH_INDEX_DIR` | unset | Compatibility alias for `DOCTER_INDEX_DIR`; `DOCTER_INDEX_DIR` takes precedence. |
 | `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | Index metadata provider: `sqlite` or `postgres`. |
 | `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required for `postgres`, ignored by SQLite. |
-| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | Index vector provider: `lancedb`, `pgvector`, or `azure_search`. |
+| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | Index vector provider: `lancedb`, `pgvector`, `azure_search`, or `opensearch`. |
 | `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required only for `pgvector`. |
 | `DOCTER_AZURE_SEARCH_ENDPOINT` | unset | HTTPS search service root URL; required for `azure_search`. |
 | `DOCTER_AZURE_SEARCH_INDEX` | unset | Pre-created index name; required for `azure_search`. |
 | `DOCTER_AZURE_SEARCH_API_KEY` | unset | Search service admin API key; required for `azure_search`. |
+| `DOCTER_OPENSEARCH_ENDPOINT` | unset | HTTPS managed OpenSearch domain endpoint; required for `opensearch`. |
+| `DOCTER_OPENSEARCH_REGION` | unset | AWS signing region of the domain; required for `opensearch`. |
+| `DOCTER_OPENSEARCH_INDEX` | unset | Concrete, pre-created index name; required for `opensearch`. |
 | `DOCTER_EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | fastembed model name; changing it triggers a complete re-index. |
 | `DOCTER_ALLOWED_ROOTS` | unset | Optional comma-separated absolute paths; repos must resolve within one. |
 | `DOCSMITH_ALLOW_EXEC` | `false` | Opt into executing trusted repository examples (`true`/`false` or `1`/`0`). |
@@ -230,6 +233,48 @@ with `force: true`. Docter checks that a scoped vector query can return all stag
 chunks before publishing metadata. A failed stage leaves the previous generation
 active (if its original vector destination is still configured), and Docter attempts
 to delete the failed generation's documents. Old published generations are retained.
+
+### Amazon OpenSearch Service vectors
+
+Use a managed OpenSearch Service domain, not an OpenSearch Serverless collection.
+Provision a dedicated index with a SigV4-signed `PUT /docter-vectors` using the
+[example mapping](opensearch-index.json). It uses the default Docter embedding
+dimension (384); create a new index with the matching dimension if your model
+differs. Keep `_source` enabled for incremental indexing. The domain must allow
+exact vector `script_score` queries using the OpenSearch k-NN Painless extension.
+
+```bash
+export DOCTER_INDEX_VECTOR_PROVIDER=opensearch
+export DOCTER_OPENSEARCH_ENDPOINT=https://YOUR-DOMAIN.us-east-1.es.amazonaws.com
+export DOCTER_OPENSEARCH_REGION=us-east-1
+export DOCTER_OPENSEARCH_INDEX=docter-vectors
+uv sync --locked --group opensearch
+uv run --locked --group opensearch docter-mcp
+```
+
+Botocore uses the standard AWS credential chain: for example, an AWS profile,
+temporary environment credentials, or an ECS/EC2/web-identity role. Requests are
+signed for service `es` in the configured region. Prefer short-lived credentials
+or a workload role. The runtime principal needs `es:ESHttpPost` on the configured
+index's `_bulk`, `_refresh`, `_count`, and `_search` paths. If fine-grained access
+control is enabled, map it to an OpenSearch role with search/count, bulk document
+create/delete, and index refresh permissions on that index. Provision the index
+with a separate principal; the runtime does not need index creation or deletion
+permissions.
+
+OpenSearch receives Docter-generated embeddings, chunk IDs, repository-relative
+paths, symbol names and kinds, line ranges, and code/documentation snippets.
+Search sends query embeddings and filters, including a hashed index-path
+identifier and generation ID, but not raw query text. Embedding inference is
+local. The filters are application-level isolation, not an access boundary for
+principals that can read the entire index. App state and metadata storage are
+unchanged.
+
+After switching providers or changing domains or indexes, run `index_repo` with
+`force: true`. Docter checks every bulk result and refreshes and counts the staged
+generation before publishing it. Failed writes leave the previous generation
+active; cleanup of attempted writes is best effort. Old published generations
+are retained.
 
 ### Repository access and example execution
 

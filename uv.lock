@@ -29,6 +29,7 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0" },
     { name = "types-unidiff", specifier = ">=0.7.0.20260727" },
 ]
+opensearch = [{ name = "docter-mcp", extras = ["opensearch"], editable = "mcp_server" }]
 postgres = [
     { name = "docter", extras = ["postgres"], editable = "backend" },
     { name = "docter-mcp", extras = ["postgres"], editable = "mcp_server" },
@@ -754,12 +755,16 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+opensearch = [
+    { name = "botocore" },
+]
 postgres = [
     { name = "psycopg", extra = ["binary"] },
 ]
 
 [package.metadata]
 requires-dist = [
+    { name = "botocore", marker = "extra == 'opensearch'", specifier = ">=1.35" },
     { name = "docstring-parser", specifier = ">=0.18.0" },
     { name = "docter-contract", editable = "contract" },
     { name = "fastembed", specifier = ">=0.7" },
@@ -771,7 +776,7 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pyyaml", specifier = ">=6.0" },
 ]
-provides-extras = ["postgres"]
+provides-extras = ["opensearch", "postgres"]
 
 [[package]]
 name = "fastapi"

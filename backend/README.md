@@ -61,9 +61,10 @@ fields. Define configuration on this class, not as module-level variables in con
 | `DOCTER_MCP_COMMAND`       | `uv run docter-mcp`            | Command that starts the Docter MCP server (shell-style quoting) |
 | `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | MCP index metadata provider: `sqlite` or `postgres` |
 | `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL URL, required only when MCP metadata uses `postgres` |
-| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | MCP index vector provider: `lancedb`, `pgvector`, or `azure_search` |
+| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | MCP index vector provider: `lancedb`, `pgvector`, `azure_search`, or `opensearch` |
 | `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL, required only when MCP vectors use `pgvector` |
 | `DOCTER_AZURE_SEARCH_ENDPOINT`, `DOCTER_AZURE_SEARCH_INDEX`, `DOCTER_AZURE_SEARCH_API_KEY` | unset | Required only when MCP vectors use `azure_search`; see the [Azure AI Search setup](../mcp_server/README.md#azure-ai-search-vectors) |
+| `DOCTER_OPENSEARCH_ENDPOINT`, `DOCTER_OPENSEARCH_REGION`, `DOCTER_OPENSEARCH_INDEX` | unset | Required only for `opensearch`; see the [Amazon OpenSearch Service setup](../mcp_server/README.md#amazon-opensearch-service-vectors) |
 
 ### Data directory layout
 
@@ -596,6 +597,9 @@ the lock. These locks are process-local: use a single backend worker.
 The backend passes the two index provider selectors and each enabled remote index
 store's settings to MCP. It never forwards `DOCTER_DATABASE_URL`, which configures
 only the application database.
+For OpenSearch, it also forwards AWS credential-chain environment variables.
+Set `DOCTER_MCP_COMMAND='uv run --locked --group opensearch docter-mcp'` so the
+subprocess has the optional AWS SDK.
 
 - **Lifecycle:** one `ClientSession`, opened on first use and kept open by a background task that holds the transport in an `AsyncExitStack`. It is closed at app shutdown. The server's stderr is appended to `logs/mcp-server.log`.
 - **`list_tools()`:** returns the server's tools. The result is cached until the session is closed or restarted.

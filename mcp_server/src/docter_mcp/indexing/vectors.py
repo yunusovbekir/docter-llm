@@ -53,6 +53,9 @@ def create_vector_store(
     azure_endpoint: str | None = None,
     azure_index: str | None = None,
     azure_api_key: str | None = None,
+    opensearch_endpoint: str | None = None,
+    opensearch_region: str | None = None,
+    opensearch_index: str | None = None,
 ) -> VectorStore:
     """Create the selected vector store."""
     if provider == "lancedb":
@@ -76,9 +79,18 @@ def create_vector_store(
         validate_azure_search_settings(azure_endpoint, azure_index, azure_api_key)
         assert azure_endpoint and azure_index and azure_api_key
         return AzureSearchVectorStore(path.parent, azure_endpoint, azure_index, azure_api_key)
+    if provider == "opensearch":
+        from docter_mcp.config import validate_opensearch_settings
+        from docter_mcp.indexing.opensearch import OpenSearchVectorStore
+
+        validate_opensearch_settings(opensearch_endpoint, opensearch_region, opensearch_index)
+        assert opensearch_endpoint and opensearch_region and opensearch_index
+        return OpenSearchVectorStore(
+            path.parent, opensearch_endpoint, opensearch_region, opensearch_index
+        )
     raise ValueError(
         f"Unsupported vector provider {provider!r}; expected 'lancedb', 'pgvector', "
-        "or 'azure_search'."
+        "'azure_search', or 'opensearch'."
     )
 
 
