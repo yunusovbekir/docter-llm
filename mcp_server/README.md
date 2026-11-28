@@ -120,8 +120,11 @@ The shared contract's immutable protocol definitions remain unchanged.
 | `DOCSMITH_INDEX_DIR` | unset | Compatibility alias for `DOCTER_INDEX_DIR`; `DOCTER_INDEX_DIR` takes precedence. |
 | `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | Index metadata provider: `sqlite` or `postgres`. |
 | `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required for `postgres`, ignored by SQLite. |
-| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | Index vector provider: `lancedb` or `pgvector`. |
-| `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required for `pgvector`, ignored by LanceDB. |
+| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | Index vector provider: `lancedb`, `pgvector`, or `azure_search`. |
+| `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required only for `pgvector`. |
+| `DOCTER_AZURE_SEARCH_ENDPOINT` | unset | HTTPS search service root URL; required for `azure_search`. |
+| `DOCTER_AZURE_SEARCH_INDEX` | unset | Pre-created index name; required for `azure_search`. |
+| `DOCTER_AZURE_SEARCH_API_KEY` | unset | Search service admin API key; required for `azure_search`. |
 | `DOCTER_EMBEDDING_MODEL` | `BAAI/bge-small-en-v1.5` | fastembed model name; changing it triggers a complete re-index. |
 | `DOCTER_ALLOWED_ROOTS` | unset | Optional comma-separated absolute paths; repos must resolve within one. |
 | `DOCSMITH_ALLOW_EXEC` | `false` | Opt into executing trusted repository examples (`true`/`false` or `1`/`0`). |
@@ -187,6 +190,46 @@ leaves the previous generation readable. Old published generations are retained.
 For live integration tests, set `DOCTER_TEST_PGVECTOR_URL` to a disposable PostgreSQL
 database with `vector` enabled and a role that can create and drop test schemas.
 Run `uv run --locked --group postgres pytest mcp_server/tests/test_indexing.py`.
+
+### Azure AI Search vectors
+
+Create a dedicated search index using [the example JSON schema](azure-search-index.json).
+Submit it in the Azure portal's index JSON editor or via
+[`POST /indexes?api-version=2024-07-01`](https://learn.microsoft.com/en-us/rest/api/searchservice/indexes/create).
+The schema uses exact cosine search and 384 dimensions for the default Docter
+embedding model. If the model uses different dimensions, set `embedding.dimensions`
+when creating a new index. Keep the embedding field retrievable for incremental
+indexing. No Azure vectorizer, indexer, or Azure OpenAI deployment is needed.
+
+```bash
+export DOCTER_INDEX_VECTOR_PROVIDER=azure_search
+export DOCTER_AZURE_SEARCH_ENDPOINT=https://YOUR-SERVICE.search.windows.net
+export DOCTER_AZURE_SEARCH_INDEX=docter-vectors
+read -rs -p 'Azure AI Search admin API key: ' DOCTER_AZURE_SEARCH_API_KEY; echo
+export DOCTER_AZURE_SEARCH_API_KEY
+uv run --locked docter-mcp
+```
+
+Enable API-key authentication on the service. Docter uses an admin API key to
+upload, query, and delete documents; a query key cannot publish or clean up
+generations. Docter does not create, alter, or delete the index itself. Admin keys
+are service-wide, not index-scoped: use a dedicated service if that permission
+scope is too broad. Microsoft Entra ID authentication is not supported by this
+adapter. Inject the key from a secret manager in production.
+
+Azure receives Docter-generated embeddings, chunk IDs, repository-relative paths,
+symbol names and kinds, line ranges, and source/documentation snippets. It also
+receives query embeddings and filters, including a hashed index-path identifier
+and a generation ID. Query text and embedding inference stay local to Docter.
+Repository and generation filters isolate Docter queries; they do not restrict
+what a service administrator can read. App state and the metadata store, including
+the active-generation pointer, are unchanged.
+
+After switching providers or changing the Azure endpoint or index, run `index_repo`
+with `force: true`. Docter checks that a scoped vector query can return all staged
+chunks before publishing metadata. A failed stage leaves the previous generation
+active (if its original vector destination is still configured), and Docter attempts
+to delete the failed generation's documents. Old published generations are retained.
 
 ### Repository access and example execution
 
@@ -258,7 +301,8 @@ fastembed runs locally; its first use may download the configured model. Model f
 are cached under `<index_dir>/models`. SQLite stores file content hashes and symbol
 metadata in `<index_dir>/<sha1(canonical_repo_path)>/symbols.sqlite3`; LanceDB vectors
 live alongside it in `vectors/`. These are the defaults; either store can use
-PostgreSQL independently. Existing local indexes need no migration. A refresh reuses
+PostgreSQL independently, and vectors can use Azure AI Search. Existing local indexes
+need no migration. A refresh reuses
 unchanged symbols and vectors, embeds only changed/new files, and removes deleted
 or newly ignored files from the active index.
 `force=true` reparses and re-embeds every eligible file. `files_indexed` counts processed

@@ -1,0 +1,35 @@
+{
+  "name": "docter-vectors",
+  "fields": [
+    {"name": "key", "type": "Edm.String", "key": true, "searchable": false},
+    {"name": "repo_key", "type": "Edm.String", "filterable": true, "searchable": false},
+    {"name": "generation", "type": "Edm.String", "filterable": true, "searchable": false},
+    {"name": "ordinal", "type": "Edm.Int32", "filterable": true, "sortable": true},
+    {"name": "chunk_id", "type": "Edm.String", "searchable": false, "filterable": false, "sortable": false, "facetable": false},
+    {"name": "chunk_ref", "type": "Edm.String", "filterable": true, "searchable": false},
+    {"name": "file", "type": "Edm.String", "searchable": false, "filterable": false, "sortable": false, "facetable": false},
+    {"name": "qualname", "type": "Edm.String", "searchable": false, "filterable": false, "sortable": false, "facetable": false},
+    {"name": "kind", "type": "Edm.String", "filterable": true, "searchable": false},
+    {"name": "start_line", "type": "Edm.Int32"},
+    {"name": "end_line", "type": "Edm.Int32"},
+    {"name": "snippet", "type": "Edm.String", "searchable": false, "filterable": false, "sortable": false, "facetable": false},
+    {
+      "name": "embedding",
+      "type": "Collection(Edm.Single)",
+      "searchable": true,
+      "retrievable": true,
+      "dimensions": 384,
+      "vectorSearchProfile": "docter-cosine"
+    }
+  ],
+  "vectorSearch": {
+    "algorithms": [
+      {
+        "name": "docter-exact",
+        "kind": "exhaustiveKnn",
+        "exhaustiveKnnParameters": {"metric": "cosine"}
+      }
+    ],
+    "profiles": [{"name": "docter-cosine", "algorithm": "docter-exact"}]
+  }
+}

@@ -44,7 +44,12 @@ class IndexStore:
         if create:
             self.path.mkdir(parents=True, exist_ok=True)
         self.vectors = create_vector_store(
-            config.index_vector_provider, self.path / "vectors", url=config.index_vector_url
+            config.index_vector_provider,
+            self.path / "vectors",
+            url=config.index_vector_url,
+            azure_endpoint=config.azure_search_endpoint,
+            azure_index=config.azure_search_index,
+            azure_api_key=config.azure_search_api_key,
         )
         self.metadata = create_index_metadata(
             config.index_metadata_provider,
