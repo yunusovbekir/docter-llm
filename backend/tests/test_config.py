@@ -171,6 +171,26 @@ def test_azure_search_forwards_only_its_vector_settings(monkeypatch: pytest.Monk
     assert "azure_search_api_key" not in settings.model_dump()
 
 
+def test_opensearch_settings_forward_chain_only_when_selected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DOCTER_OPENSEARCH_ENDPOINT", "https://example.us-east-1.es.amazonaws.com")
+    monkeypatch.setenv("DOCTER_OPENSEARCH_REGION", "us-east-1")
+    monkeypatch.setenv("DOCTER_OPENSEARCH_INDEX", "vectors")
+    monkeypatch.setenv("DOCTER_INDEX_VECTOR_URL", "postgresql://unused")
+    monkeypatch.setenv("AWS_PROFILE", "test-profile")
+    monkeypatch.setenv("AWS_SESSION_TOKEN", "test-session-token")
+    assert "AWS_SESSION_TOKEN" not in Settings().mcp_env
+    monkeypatch.setenv("DOCTER_INDEX_VECTOR_PROVIDER", "opensearch")
+    settings = Settings()
+    assert settings.mcp_env["AWS_PROFILE"] == "test-profile"
+    assert settings.mcp_env["AWS_SESSION_TOKEN"] == "test-session-token"
+    assert settings.mcp_env["DOCTER_OPENSEARCH_INDEX"] == "vectors"
+    assert settings.mcp_env["DOCTER_INDEX_METADATA_PROVIDER"] == "sqlite"
+    assert "DOCTER_INDEX_VECTOR_URL" not in settings.mcp_env
+    assert "test-session-token" not in repr(settings)
+
+
 def test_fixed_configuration_is_not_loaded_from_environment(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -10,6 +10,19 @@ from typing import ClassVar
 from docter_contract import ToolName
 
 
+def validate_opensearch_settings(
+    endpoint: str | None, region: str | None, index: str | None
+) -> None:
+    if not endpoint or not re.fullmatch(r"https://[a-zA-Z0-9.-]+/?", endpoint):
+        raise ValueError("DOCTER_OPENSEARCH_ENDPOINT must be an HTTPS domain root URL.")
+    if re.search(r"\.aoss\.amazonaws\.com(?:\.cn)?\.?/?$", endpoint, re.IGNORECASE):
+        raise ValueError("OpenSearch Serverless is not supported; configure a managed domain.")
+    if not region or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)+-\d+", region):
+        raise ValueError("DOCTER_OPENSEARCH_REGION must be an AWS region.")
+    if not index or not re.fullmatch(r"[a-z0-9][a-z0-9_-]{0,254}", index):
+        raise ValueError("DOCTER_OPENSEARCH_INDEX must be a concrete lowercase index name.")
+
+
 def validate_azure_search_settings(
     endpoint: str | None, index: str | None, api_key: str | None
 ) -> None:
@@ -58,6 +71,9 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
     azure_search_endpoint: str | None = field(default=None, repr=False)
     azure_search_index: str | None = None
     azure_search_api_key: str | None = field(default=None, repr=False)
+    opensearch_endpoint: str | None = field(default=None, repr=False)
+    opensearch_region: str | None = None
+    opensearch_index: str | None = None
 
     def __post_init__(self) -> None:
         if self.index_metadata_provider not in {"sqlite", "postgres"}:
@@ -73,10 +89,10 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
                 "The postgres metadata provider requires DOCTER_INDEX_METADATA_URL "
                 "with a postgresql:// or postgres:// scheme."
             )
-        if self.index_vector_provider not in {"lancedb", "pgvector", "azure_search"}:
+        if self.index_vector_provider not in {"lancedb", "pgvector", "azure_search", "opensearch"}:
             raise ValueError(
                 f"Unsupported DOCTER_INDEX_VECTOR_PROVIDER {self.index_vector_provider!r}; "
-                "expected 'lancedb', 'pgvector', or 'azure_search'."
+                "expected 'lancedb', 'pgvector', 'azure_search', or 'opensearch'."
             )
         if self.index_vector_provider == "pgvector" and (
             not self.index_vector_url
@@ -89,6 +105,10 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
         if self.index_vector_provider == "azure_search":
             validate_azure_search_settings(
                 self.azure_search_endpoint, self.azure_search_index, self.azure_search_api_key
+            )
+        if self.index_vector_provider == "opensearch":
+            validate_opensearch_settings(
+                self.opensearch_endpoint, self.opensearch_region, self.opensearch_index
             )
 
     @classmethod
@@ -131,4 +151,7 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
             azure_search_endpoint=values.get("DOCTER_AZURE_SEARCH_ENDPOINT"),
             azure_search_index=values.get("DOCTER_AZURE_SEARCH_INDEX"),
             azure_search_api_key=values.get("DOCTER_AZURE_SEARCH_API_KEY"),
+            opensearch_endpoint=values.get("DOCTER_OPENSEARCH_ENDPOINT"),
+            opensearch_region=values.get("DOCTER_OPENSEARCH_REGION"),
+            opensearch_index=values.get("DOCTER_OPENSEARCH_INDEX"),
         )

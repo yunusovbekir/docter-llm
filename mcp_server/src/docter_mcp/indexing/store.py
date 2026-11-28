@@ -50,6 +50,9 @@ class IndexStore:
             azure_endpoint=config.azure_search_endpoint,
             azure_index=config.azure_search_index,
             azure_api_key=config.azure_search_api_key,
+            opensearch_endpoint=config.opensearch_endpoint,
+            opensearch_region=config.opensearch_region,
+            opensearch_index=config.opensearch_index,
         )
         self.metadata = create_index_metadata(
             config.index_metadata_provider,

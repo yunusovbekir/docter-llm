@@ -44,10 +44,11 @@ init_typed = true
 warn_required_dynamic_aliases = true
 
 [[tool.mypy.overrides]]
-module = "psycopg.*"
+module = ["psycopg.*", "botocore.*"]
 ignore_missing_imports = true
 
 [dependency-groups]
+opensearch = ["docter-mcp[opensearch]"]
 postgres = ["docter[postgres]", "docter-mcp[postgres]"]
 dev = [
     "alembic>=1.17.0",

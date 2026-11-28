@@ -1,0 +1,19 @@
+{
+  "settings": {"index.knn": false},
+  "mappings": {
+    "dynamic": "strict",
+    "properties": {
+      "repo_key": {"type": "keyword"},
+      "generation": {"type": "keyword"},
+      "ordinal": {"type": "long"},
+      "chunk_id": {"type": "keyword"},
+      "file": {"type": "keyword", "index": false, "doc_values": false},
+      "qualname": {"type": "keyword", "index": false, "doc_values": false},
+      "kind": {"type": "keyword"},
+      "start_line": {"type": "integer", "index": false, "doc_values": false},
+      "end_line": {"type": "integer", "index": false, "doc_values": false},
+      "snippet": {"type": "text", "index": false},
+      "embedding": {"type": "knn_vector", "dimension": 384}
+    }
+  }
+}

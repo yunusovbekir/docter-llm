@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+opensearch = ["botocore>=1.35"]
 postgres = ["psycopg[binary]>=3.2"]
 
 [project.scripts]
