@@ -1,4 +1,4 @@
-"""SQLModel implementations of the project and settings stores."""
+"""SQLModel adapters bound to a caller's database session."""
 
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import col, select
@@ -6,8 +6,10 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 
 from backend.config import Settings
 from backend.models.project import Project, ProjectRead
+from backend.models.session import Session
 from backend.models.settings import AppSettings, LLMSettings, SettingsPatch
 from backend.persistence.projects import ProjectAlreadyExistsError
+from backend.persistence.sessions import SessionNotFoundError, SessionWorktree
 
 
 class SqlProjectStore:
@@ -70,3 +72,32 @@ class SqlSettingsStore:
         await self._session.commit()
         await self._session.refresh(row)
         return LLMSettings.model_validate(row)
+
+
+class SqlSessionRecords:
+    """Use the existing SQL transaction for session records needed by adjacent domains."""
+
+    def __init__(self, db: AsyncSession) -> None:
+        self._db = db
+
+    async def require_row(self, session_id: int) -> Session:
+        row = await self._db.get(Session, session_id)
+        if row is None:
+            raise SessionNotFoundError(f"Session {session_id} not found")
+        return row
+
+    async def require(self, session_id: int) -> None:
+        await self.require_row(session_id)
+
+    async def project_id(self, session_id: int) -> int | None:
+        row = await self._db.get(Session, session_id)
+        return row.project_id if row is not None else None
+
+    async def worktree(self, session_id: int) -> SessionWorktree:
+        row = await self.require_row(session_id)
+        return SessionWorktree(row.project_id, row.mode, row.branch_name)
+
+    async def save_branch(self, session_id: int, branch: str) -> None:
+        row = await self.require_row(session_id)
+        row.branch_name = branch
+        await self._db.commit()

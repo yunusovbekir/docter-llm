@@ -267,7 +267,7 @@ the client polls the backend for progress rather than opening an SSE stream.
 | `api/`              | HTTP routers (`health.py`, `settings.py`, `projects.py`, `sessions.py`, `changes.py`), shared SSE transport, and dependencies (`deps.py`) |
 | `models/`           | SQLModel tables, the separate Pydantic request/response schemas, and `UTCDateTime` |
 | `services/`         | Settings, projects, indexing jobs, session/chat workers, persisted changes/reviews, and the keyring-backed `ApiKeyStore` |
-| `persistence/`      | Typed stores for project registration and non-secret settings; SQLModel adapters use the existing app database |
+| `persistence/`      | Typed stores for project registration, non-secret settings, and sessions/messages; SQLModel adapters use the existing app database |
 | `git/`              | Repository inspection, patch validation/isolated previews, and session worktree approvals |
 | `mcp_client/`       | `MCPManager` (`manager.py`): runs the Docter MCP server over stdio and calls its tools |
 | `llm/`             | LiteLLM gateway, typed completion events, MCP tool conversion, and sampling callback |
@@ -445,6 +445,10 @@ defaults to `{}`. Chat messages must contain non-whitespace text; their original
 whitespace is preserved.
 
 ### SSE and persistence
+
+The session service manages workers and delegates session and message storage to
+`SessionStore`. The SQL adapter uses the existing app database and keeps the user
+message, run status, change set, and any revision feedback in one transaction.
 
 Chat uses `sse-starlette`. Each orchestrator event has an SSE `event` matching its
 `type`, JSON `data` containing the complete event, and a unique `id` consisting

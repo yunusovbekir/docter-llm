@@ -14,11 +14,12 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from backend.config import Settings
 from backend.git.patches import InvalidPatchError, filter_patch
 from backend.git.repository import GitOperationError
-from backend.models import Change, ChangeSet, Project, Session
+from backend.models import Change, ChangeSet, Project
 from backend.models.change import ChangeStatus
+from backend.persistence.sessions import SessionWorktree
+from backend.persistence.sql import SqlSessionRecords
 from backend.services.changes import ChangeNotFoundError as ChangeNotFoundError
 from backend.services.changes import get_change, get_hunks
-from backend.services.sessions import SessionNotFoundError
 
 logger = logging.getLogger(__name__)
 
@@ -42,11 +43,9 @@ class GitService:
             raise ChangeNotFoundError("Only persisted changes can be approved.")
         return await _finish_on_cancel(self._apply(change.id, tuple(hunk_indices)))
 
-    async def remove_worktree(self, session: Session) -> None:
+    async def remove_worktree(self, session_id: int) -> None:
         """Remove a clean session worktree while retaining its branch and branch name."""
-        if session.id is None:
-            raise SessionNotFoundError("Only persisted sessions have worktrees.")
-        await _finish_on_cancel(self._remove(session.id))
+        await _finish_on_cancel(self._remove(session_id))
 
     async def _apply(self, change_id: int, indices: Sequence[int]) -> Change:
         async with self._sessions() as db:
@@ -75,8 +74,7 @@ class GitService:
                 _ensure_worktree, root, worktree, branch, session.branch_name is None
             )
             if session.branch_name is None:
-                session.branch_name = branch
-                await db.commit()
+                await SqlSessionRecords(db).save_branch(session_id, branch)
             applied = await asyncio.to_thread(
                 _apply_and_commit, worktree, patch, change.file_path, session.mode, change.rationale
             )
@@ -105,10 +103,8 @@ class GitService:
                 )
 
     @staticmethod
-    async def _context(db: AsyncSession, session_id: int) -> tuple[Session, Project]:
-        session = await db.get(Session, session_id)
-        if session is None:
-            raise SessionNotFoundError(f"Session {session_id} not found")
+    async def _context(db: AsyncSession, session_id: int) -> tuple[SessionWorktree, Project]:
+        session = await SqlSessionRecords(db).worktree(session_id)
         project = await db.get(Project, session.project_id)
         if project is None:
             raise GitOperationError("The session's project no longer exists.")

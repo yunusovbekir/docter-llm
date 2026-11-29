@@ -11,11 +11,13 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from backend.errors import DocterError
 from backend.git.patches import InvalidPatchError
 from backend.git.service import GitService
-from backend.models import Change, ChangeHunk, ChangeSet, Comment, Session
+from backend.models import Change, ChangeHunk, ChangeSet
 from backend.models.change import ChangeStatus
 from backend.models.changes import ChangeRead, CommentCreate
+from backend.persistence.sessions import RevisionFeedback, SessionNotFoundError
+from backend.persistence.sql import SqlSessionRecords
 from backend.services.changes import get_change, get_change_read, get_hunks
-from backend.services.sessions import ChatRun, SessionNotFoundError, SessionService
+from backend.services.sessions import ChatRun, SessionService
 
 
 class ChangeNotReviewableError(DocterError):
@@ -78,8 +80,7 @@ class ReviewService:
         """Apply remaining reviewable proposals in order, preserving prior decisions."""
         async with self._locks.setdefault(session_id, asyncio.Lock()):
             async with self._sessions() as db:
-                if await db.get(Session, session_id) is None:
-                    raise SessionNotFoundError(f"Session {session_id} not found")
+                await SqlSessionRecords(db).require(session_id)
                 changes = (
                     await db.exec(
                         select(Change)
@@ -136,7 +137,7 @@ class ReviewService:
             return await self._chat.start_revision(
                 session_id,
                 message,
-                Comment(change_id=change_id, hunk_index=data.hunk_index, text=data.text),
+                RevisionFeedback(change_id=change_id, hunk_index=data.hunk_index, text=data.text),
             )
 
     async def _session_id(self, change_id: int) -> int:

@@ -24,6 +24,7 @@ from backend.mcp_client import ToolResult
 from backend.models import Project, Session
 from backend.models.project import IndexStatus
 from backend.models.session import RunStatus
+from backend.persistence.sql_sessions import SqlSessionStore
 from backend.services.sessions import ChatRun, SessionService
 from backend.services.settings import SettingsService
 from backend.tests.git_utils import GitRepoFactory
@@ -319,7 +320,7 @@ async def test_sse_persistence_and_conversation_history(
         {"role": "assistant", "content": "All done"},
         {"role": "user", "content": "Next"},
     ]
-    fresh = SessionService(app.state.sessionmaker, app.state.mcp)
+    fresh = SqlSessionStore(app.state.sessionmaker)
     assert len((await fresh.get(session_id)).messages) == 6
 
 
@@ -493,7 +494,7 @@ async def test_saved_step_limit_and_proposal_events(
     assert change["proposed_content"] == "# Docs\n"
     assert change["hunks"][0]["header"] == "@@ -1 +1 @@"
     assert change["hunks"][0]["status"] == "pending"
-    fresh = SessionService(app.state.sessionmaker, app.state.mcp)
+    fresh = SqlSessionStore(app.state.sessionmaker)
     assert [item.model_dump(mode="json") for item in await fresh.get_changes(session_id)] == sets
 
 
@@ -614,7 +615,7 @@ async def test_shutdown_and_restart_clear_running_state(
         assert row is not None
         row.run_status = RunStatus.RUNNING
         await db.commit()
-    fresh = SessionService(app.state.sessionmaker, app.state.mcp)
+    fresh = SqlSessionStore(app.state.sessionmaker)
     await fresh.recover()
     assert (await fresh.get(session_id)).run_status is RunStatus.IDLE
 
