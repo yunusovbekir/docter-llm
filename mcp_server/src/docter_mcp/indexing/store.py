@@ -53,6 +53,8 @@ class IndexStore:
             opensearch_endpoint=config.opensearch_endpoint,
             opensearch_region=config.opensearch_region,
             opensearch_index=config.opensearch_index,
+            mongodb_collection=config.mongodb_vector_collection,
+            mongodb_index=config.mongodb_vector_index,
         )
         self.metadata = create_index_metadata(
             config.index_metadata_provider,

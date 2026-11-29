@@ -220,3 +220,29 @@ def test_fixed_configuration_is_not_loaded_from_environment(
     assert settings.CONNECTION_TEST_TIMEOUT_S == 15.0
     assert not any(name.isupper() for name in Settings.model_fields)
     assert "DEFAULT_MODEL" not in settings.model_dump()
+
+
+def test_atlas_vector_environment_is_independent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DOCTER_INDEX_VECTOR_PROVIDER", "mongodb_atlas")
+    monkeypatch.setenv("DOCTER_INDEX_METADATA_PROVIDER", "sqlite")
+    monkeypatch.setenv("DOCTER_INDEX_METADATA_URL", "mongodb://unused/metadata")
+    monkeypatch.delenv("DOCTER_INDEX_VECTOR_URL", raising=False)
+    with pytest.raises(ValidationError, match="requires DOCTER_INDEX_VECTOR_URL"):
+        Settings()
+    url = "mongodb+srv://user:test-password@example.com/vectors"
+    monkeypatch.setenv("DOCTER_INDEX_VECTOR_URL", url)
+    monkeypatch.setenv("DOCTER_MONGODB_VECTOR_COLLECTION", "vectors")
+    monkeypatch.setenv("DOCTER_MONGODB_VECTOR_INDEX", "vector_search")
+    settings = Settings()
+    assert settings.mcp_env == {
+        "DOCTER_INDEX_METADATA_PROVIDER": "sqlite",
+        "DOCTER_INDEX_VECTOR_PROVIDER": "mongodb_atlas",
+        "DOCTER_INDEX_VECTOR_URL": url,
+        "DOCTER_MONGODB_VECTOR_COLLECTION": "vectors",
+        "DOCTER_MONGODB_VECTOR_INDEX": "vector_search",
+    }
+    assert "test-password" not in repr(settings)
+    assert "index_vector_url" not in settings.model_dump()
+    monkeypatch.setenv("DOCTER_INDEX_VECTOR_PROVIDER", "lancedb")
+    assert "DOCTER_INDEX_VECTOR_URL" not in Settings().mcp_env
+    assert "DOCTER_MONGODB_VECTOR_INDEX" not in Settings().mcp_env

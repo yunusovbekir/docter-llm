@@ -120,8 +120,9 @@ The shared contract's immutable protocol definitions remain unchanged.
 | `DOCSMITH_INDEX_DIR` | unset | Compatibility alias for `DOCTER_INDEX_DIR`; `DOCTER_INDEX_DIR` takes precedence. |
 | `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | Index metadata provider: `sqlite`, `postgres`, or `mongodb`. |
 | `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL or MongoDB connection URL; required for `postgres` or `mongodb`, ignored by SQLite. |
-| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | Index vector provider: `lancedb`, `pgvector`, `azure_search`, or `opensearch`. |
-| `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required only for `pgvector`. |
+| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | Index vector provider: `lancedb`, `pgvector`, `azure_search`, `opensearch`, or `mongodb_atlas`. |
+| `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL for `pgvector`, or MongoDB URI with a database name for `mongodb_atlas`. Not inferred from the metadata URL. |
+| `DOCTER_MONGODB_VECTOR_COLLECTION`, `DOCTER_MONGODB_VECTOR_INDEX` | unset | Dedicated collection and pre-created Vector Search index; required only for `mongodb_atlas`. |
 | `DOCTER_AZURE_SEARCH_ENDPOINT` | unset | HTTPS search service root URL; required for `azure_search`. |
 | `DOCTER_AZURE_SEARCH_INDEX` | unset | Pre-created index name; required for `azure_search`. |
 | `DOCTER_AZURE_SEARCH_API_KEY` | unset | Search service admin API key; required for `azure_search`. |
@@ -225,6 +226,49 @@ run `index_repo` with `force: true`; existing metadata is not copied.
 For integration tests, set `DOCTER_TEST_MONGODB_URL` to a disposable server URI.
 The test user must be able to create and drop temporary databases. Run
 `uv run --locked --group mongodb pytest mcp_server/tests/test_mongodb.py`.
+
+### MongoDB Atlas Vector Search
+
+Use an Atlas deployment that supports [exact nearest-neighbor `$vectorSearch`](https://www.mongodb.com/docs/atlas/atlas-vector-search/vector-search-stage/).
+Create a dedicated collection (for example `docter_vectors`) and a **Vector Search**
+index (for example `docter_vector_search`) using the
+[example index definition](mongodb-vector-index.json). It uses unquantized cosine
+similarity and 384 dimensions for the default embedding model. Set `numDimensions`
+to match your model. For larger collections, add ordinary MongoDB indexes on
+`{repo_key: 1, generation: 1, file: 1}`, `{repo_key: 1, generation: 1, kind: 1}`,
+and `{repo_key: 1, generation: 1, id: 1}` to speed up reuse, cleanup, and visibility checks.
+
+Wait for the Atlas index to be `READY` and queryable. The MCP database user needs
+permission to list search indexes and to read, insert, and delete documents in the
+collection; index creation and updates are handled separately by the operator.
+Use verified TLS and inject the authenticated URI through your secret manager.
+
+```bash
+export DOCTER_INDEX_VECTOR_PROVIDER=mongodb_atlas
+export DOCTER_MONGODB_VECTOR_COLLECTION=docter_vectors
+export DOCTER_MONGODB_VECTOR_INDEX=docter_vector_search
+# Set DOCTER_INDEX_VECTOR_URL to your Atlas MongoDB URI, including the database name.
+uv run --locked --group mongodb docter-mcp
+```
+
+Metadata stays on SQLite unless configured separately; using Atlas for vectors
+does not require MongoDB metadata or change the backend database. Atlas receives
+local embeddings, a hashed repository index identifier, generation IDs, chunk
+IDs, repository-relative paths, symbol names and kinds, line ranges, and
+source/documentation snippets. Queries send embeddings and filter values, including
+IDs of lexical candidates. Embedding inference and the model cache stay local.
+
+Run `index_repo` with `force: true` after switching providers or destinations.
+For a nonempty generation, MCP checks the index schema and polls exact searches
+until every staged chunk is visible (up to 30 seconds after insertion). A failed
+check does not publish the new generation, and searches do not fall back to
+another store. Superseded published generations are retained.
+
+#### Self-managed MongoDB Vector Search
+
+Self-managed Vector Search is not verified for Docter and is not supported by
+this integration. The separate [MongoDB metadata provider](#mongodb-index-metadata)
+does not use Vector Search.
 
 ### Azure AI Search vectors
 

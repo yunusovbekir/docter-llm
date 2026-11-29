@@ -10,6 +10,25 @@ from typing import ClassVar
 from docter_contract import ToolName
 
 
+def validate_mongodb_vector_settings(
+    url: str | None, collection: str | None, index: str | None
+) -> None:
+    if not url or not re.fullmatch(r"mongodb(?:\+srv)?://[^/?#\s]+/[^/?#\s]+(?:\?[^#]*)?", url):
+        raise ValueError(
+            "The mongodb_atlas provider requires DOCTER_INDEX_VECTOR_URL "
+            "with a mongodb:// or mongodb+srv:// scheme and a database name."
+        )
+    if (
+        not collection
+        or collection.startswith("system.")
+        or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_.-]*", collection)
+        or collection in {"docter_index_manifest", "docter_index_files", "docter_index_symbols"}
+    ):
+        raise ValueError("DOCTER_MONGODB_VECTOR_COLLECTION must name a dedicated collection.")
+    if not index or not re.fullmatch(r"[a-zA-Z0-9_-]+", index):
+        raise ValueError("DOCTER_MONGODB_VECTOR_INDEX must name a Vector Search index.")
+
+
 def validate_opensearch_settings(
     endpoint: str | None, region: str | None, index: str | None
 ) -> None:
@@ -74,6 +93,8 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
     opensearch_endpoint: str | None = field(default=None, repr=False)
     opensearch_region: str | None = None
     opensearch_index: str | None = None
+    mongodb_vector_collection: str | None = None
+    mongodb_vector_index: str | None = None
 
     def __post_init__(self) -> None:
         if self.index_metadata_provider not in {"sqlite", "postgres", "mongodb"}:
@@ -97,10 +118,16 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
                 "The mongodb metadata provider requires DOCTER_INDEX_METADATA_URL "
                 "with a mongodb:// or mongodb+srv:// scheme and a database name."
             )
-        if self.index_vector_provider not in {"lancedb", "pgvector", "azure_search", "opensearch"}:
+        if self.index_vector_provider not in {
+            "lancedb",
+            "pgvector",
+            "azure_search",
+            "opensearch",
+            "mongodb_atlas",
+        }:
             raise ValueError(
                 f"Unsupported DOCTER_INDEX_VECTOR_PROVIDER {self.index_vector_provider!r}; "
-                "expected 'lancedb', 'pgvector', 'azure_search', or 'opensearch'."
+                "expected 'lancedb', 'pgvector', 'azure_search', 'opensearch', or 'mongodb_atlas'."
             )
         if self.index_vector_provider == "pgvector" and (
             not self.index_vector_url
@@ -117,6 +144,10 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
         if self.index_vector_provider == "opensearch":
             validate_opensearch_settings(
                 self.opensearch_endpoint, self.opensearch_region, self.opensearch_index
+            )
+        if self.index_vector_provider == "mongodb_atlas":
+            validate_mongodb_vector_settings(
+                self.index_vector_url, self.mongodb_vector_collection, self.mongodb_vector_index
             )
 
     @classmethod
@@ -162,4 +193,6 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
             opensearch_endpoint=values.get("DOCTER_OPENSEARCH_ENDPOINT"),
             opensearch_region=values.get("DOCTER_OPENSEARCH_REGION"),
             opensearch_index=values.get("DOCTER_OPENSEARCH_INDEX"),
+            mongodb_vector_collection=values.get("DOCTER_MONGODB_VECTOR_COLLECTION"),
+            mongodb_vector_index=values.get("DOCTER_MONGODB_VECTOR_INDEX"),
         )
