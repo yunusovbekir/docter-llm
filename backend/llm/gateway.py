@@ -18,7 +18,7 @@ from backend.config import Settings
 from backend.errors import DocterError
 from backend.llm.events import ChatEvent, Completion, Done, TextDelta, ToolCallRequest, Usage
 from backend.llm.tools import tool_to_openai
-from backend.models.settings import AppSettings
+from backend.models.settings import LLMSettings
 
 logger = logging.getLogger(__name__)
 
@@ -53,10 +53,10 @@ class _ToolCall:
 
 
 class LLMGateway:
-    """Use a snapshot of AppSettings and its provider's keyring key."""
+    """Use an LLM settings snapshot and its provider's keyring key."""
 
-    def __init__(self, settings: AppSettings, api_key: str | None) -> None:
-        """Copy request configuration without retaining the database row."""
+    def __init__(self, settings: LLMSettings, api_key: str | None) -> None:
+        """Copy configuration for provider requests."""
         self._model = settings.model
         self._provider = settings.provider
         self._base_url = settings.base_url

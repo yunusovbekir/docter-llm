@@ -267,6 +267,7 @@ the client polls the backend for progress rather than opening an SSE stream.
 | `api/`              | HTTP routers (`health.py`, `settings.py`, `projects.py`, `sessions.py`, `changes.py`), shared SSE transport, and dependencies (`deps.py`) |
 | `models/`           | SQLModel tables, the separate Pydantic request/response schemas, and `UTCDateTime` |
 | `services/`         | Settings, projects, indexing jobs, session/chat workers, persisted changes/reviews, and the keyring-backed `ApiKeyStore` |
+| `persistence/`      | Typed stores for project registration and non-secret settings; SQLModel adapters use the existing app database |
 | `git/`              | Repository inspection, patch validation/isolated previews, and session worktree approvals |
 | `mcp_client/`       | `MCPManager` (`manager.py`): runs the Docter MCP server over stdio and calls its tools |
 | `llm/`             | LiteLLM gateway, typed completion events, MCP tool conversion, and sampling callback |
@@ -350,7 +351,7 @@ curl -X POST http://127.0.0.1:8000/api/settings/test
 # {"ok": true, "latency_ms": 412, "error": null}
 ```
 
-The connection test uses the **saved** settings. A failure still returns HTTP 200 with `ok: false`. The error message is truncated, and the API key is masked if the provider echoes it.
+The connection test uses the **saved** settings. It sends a `ping` message to the configured model provider (which may be remote) and authenticates with the stored key if one exists. A failure still returns HTTP 200 with `ok: false`. The error message is truncated, and the API key is masked if the provider echoes it.
 
 ### Keyring availability
 

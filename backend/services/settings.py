@@ -4,16 +4,16 @@ import asyncio
 import logging
 import time
 
-from sqlmodel.ext.asyncio.session import AsyncSession
-
 from backend.config import Settings
 from backend.llm import LLMGateway
 from backend.models.settings import (
-    AppSettings,
     ConnectionTestResult,
+    LLMSettings,
+    SettingsPatch,
     SettingsRead,
     SettingsUpdate,
 )
+from backend.persistence.settings import SettingsStore
 from backend.services.secrets import ApiKeyStore
 
 logger = logging.getLogger(__name__)
@@ -22,25 +22,22 @@ logger = logging.getLogger(__name__)
 class SettingsService:
     """Reads, updates, and tests the application's LLM settings."""
 
-    def __init__(self, session: AsyncSession, keys: ApiKeyStore) -> None:
-        self._session = session
+    def __init__(self, store: SettingsStore, keys: ApiKeyStore) -> None:
+        self._store = store
         self._keys = keys
 
     async def get(self) -> SettingsRead:
         """Return the current settings (defaults if never saved)."""
-        return await self._to_read(await self._load())
+        return await self._to_read(await self._store.load())
 
-    async def gateway(self) -> LLMGateway:
-        """Build a gateway from the saved settings and the provider's keyring key."""
-        row = await self._load()
-        return LLMGateway(row, await self._keys.get(row.provider))
+    async def gateway(self, *, settings: LLMSettings | None = None) -> LLMGateway:
+        """Build a gateway from a settings snapshot and the provider's keyring key."""
+        snapshot = settings if settings is not None else await self._store.load()
+        return LLMGateway(snapshot, await self._keys.get(snapshot.provider))
 
     async def update(self, data: SettingsUpdate) -> SettingsRead:
         """Apply the fields set in ``data`` and store or delete the API key."""
-        row = await self._session.get(AppSettings, Settings.SETTINGS_ROW_ID)
-        if row is None:
-            row = AppSettings()
-            self._session.add(row)
+        row = await self._store.load()
 
         provider = data.provider if data.provider is not None else row.provider
         if data.api_key is not None:
@@ -50,16 +47,16 @@ class SettingsService:
             else:
                 await self._keys.delete(provider)
 
-        for name, value in data.model_dump(exclude_unset=True, exclude={"api_key"}).items():
-            setattr(row, name, value)
-        await self._session.commit()
-        await self._session.refresh(row)
+        patch = SettingsPatch.model_validate(
+            data.model_dump(exclude_unset=True, exclude={"api_key"})
+        )
+        row = await self._store.save(patch)
         logger.info("Settings updated (provider=%s, model=%s)", row.provider, row.model)
         return await self._to_read(row)
 
     async def test_connection(self) -> ConnectionTestResult:
         """Send a minimal completion with the saved settings and report the outcome."""
-        row = await self._load()
+        row = await self._store.load()
         api_key = await self._keys.get(row.provider)
 
         import litellm  # imported lazily: the import is slow and only needed here
@@ -92,10 +89,7 @@ class SettingsService:
         latency_ms = round((time.perf_counter() - started) * 1000)
         return ConnectionTestResult(ok=True, latency_ms=latency_ms, error=None)
 
-    async def _load(self) -> AppSettings:
-        return await self._session.get(AppSettings, Settings.SETTINGS_ROW_ID) or AppSettings()
-
-    async def _to_read(self, row: AppSettings) -> SettingsRead:
+    async def _to_read(self, row: LLMSettings) -> SettingsRead:
         return SettingsRead(
             provider=row.provider,
             model=row.model,

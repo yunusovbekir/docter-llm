@@ -20,7 +20,7 @@ from backend.llm import (
     Usage,
     tool_to_openai,
 )
-from backend.models.settings import AppSettings
+from backend.models.settings import LLMSettings
 
 
 class FakeStream:
@@ -101,7 +101,7 @@ def response(finish: str = "stop") -> ModelResponse:
 @pytest.fixture
 def gateway() -> LLMGateway:
     return LLMGateway(
-        AppSettings(base_url="https://provider.example/v1", temperature=0.4), "test-key"
+        LLMSettings(base_url="https://provider.example/v1", temperature=0.4), "test-key"
     )
 
 
@@ -319,7 +319,7 @@ async def test_complete_forwards_sampling_options(
 async def test_unknown_pricing_is_explicit(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    gateway = LLMGateway(AppSettings(model="private-model"), None)
+    gateway = LLMGateway(LLMSettings(model="private-model"), None)
     completion = response()
     completion.model = "private-model"
     monkeypatch.setattr(litellm, "acompletion", AsyncMock(return_value=completion))
@@ -340,7 +340,7 @@ async def test_missing_usage_is_explicit(
 async def test_local_provider_needs_no_key_and_configuration_is_snapshotted(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    settings = AppSettings(provider="ollama", model="llama3.1")
+    settings = LLMSettings(provider="ollama", model="llama3.1")
     gateway = LLMGateway(settings, None)
     settings.model = "changed"
     complete = AsyncMock(return_value=FakeStream([chunk(finish="stop")]))
