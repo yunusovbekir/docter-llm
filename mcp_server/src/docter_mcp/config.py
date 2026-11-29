@@ -76,10 +76,10 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
     opensearch_index: str | None = None
 
     def __post_init__(self) -> None:
-        if self.index_metadata_provider not in {"sqlite", "postgres"}:
+        if self.index_metadata_provider not in {"sqlite", "postgres", "mongodb"}:
             raise ValueError(
                 f"Unsupported DOCTER_INDEX_METADATA_PROVIDER {self.index_metadata_provider!r}; "
-                "expected 'sqlite' or 'postgres'."
+                "expected 'sqlite', 'postgres', or 'mongodb'."
             )
         if self.index_metadata_provider == "postgres" and (
             not self.index_metadata_url
@@ -88,6 +88,14 @@ Keep examples concise and accurate. Do not invent behavior or reference missing 
             raise ValueError(
                 "The postgres metadata provider requires DOCTER_INDEX_METADATA_URL "
                 "with a postgresql:// or postgres:// scheme."
+            )
+        if self.index_metadata_provider == "mongodb" and (
+            not self.index_metadata_url
+            or not self.index_metadata_url.startswith(("mongodb://", "mongodb+srv://"))
+        ):
+            raise ValueError(
+                "The mongodb metadata provider requires DOCTER_INDEX_METADATA_URL "
+                "with a mongodb:// or mongodb+srv:// scheme and a database name."
             )
         if self.index_vector_provider not in {"lancedb", "pgvector", "azure_search", "opensearch"}:
             raise ValueError(

@@ -16,6 +16,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+mongodb = ["pymongo>=4.13"]
 opensearch = ["botocore>=1.35"]
 postgres = ["psycopg[binary]>=3.2"]
 

@@ -92,7 +92,7 @@ class IndexStore:
             self.vectors.stage(generation, chunks)
             self.metadata.publish(IndexGeneration(generation, model, self.VERSION), hashes, symbols)
         except MetadataPublishUncertainError:
-            # A lost commit response cannot tell us whether PostgreSQL points at these vectors.
+            # A lost commit response cannot tell us whether metadata points at these vectors.
             raise
         except BaseException:
             if generation:

@@ -118,8 +118,8 @@ The shared contract's immutable protocol definitions remain unchanged.
 |---|---|---|
 | `DOCTER_INDEX_DIR` | `~/.docter/index` | Persistent index and local embedding-model cache; must be outside the target repo. |
 | `DOCSMITH_INDEX_DIR` | unset | Compatibility alias for `DOCTER_INDEX_DIR`; `DOCTER_INDEX_DIR` takes precedence. |
-| `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | Index metadata provider: `sqlite` or `postgres`. |
-| `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required for `postgres`, ignored by SQLite. |
+| `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | Index metadata provider: `sqlite`, `postgres`, or `mongodb`. |
+| `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL or MongoDB connection URL; required for `postgres` or `mongodb`, ignored by SQLite. |
 | `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | Index vector provider: `lancedb`, `pgvector`, `azure_search`, or `opensearch`. |
 | `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL (`postgresql://` or `postgres://`); required only for `pgvector`. |
 | `DOCTER_AZURE_SEARCH_ENDPOINT` | unset | HTTPS search service root URL; required for `azure_search`. |
@@ -193,6 +193,38 @@ leaves the previous generation readable. Old published generations are retained.
 For live integration tests, set `DOCTER_TEST_PGVECTOR_URL` to a disposable PostgreSQL
 database with `vector` enabled and a role that can create and drop test schemas.
 Run `uv run --locked --group postgres pytest mcp_server/tests/test_indexing.py`.
+
+### MongoDB index metadata
+
+Use MongoDB 6.0 or later with unsharded collections on a standalone server or
+replica set. Use `mongodb://` or `mongodb+srv://` and name the metadata database
+in the URI. Reads use the primary and read concern `majority`; writes use write
+concern `majority`. Neither multi-document transactions nor MongoDB Vector
+Search are required. Leave the vector provider unset to use local LanceDB.
+
+```bash
+export DOCTER_INDEX_METADATA_PROVIDER=mongodb
+export DOCTER_INDEX_METADATA_URL='mongodb://127.0.0.1:27017/docter_index'
+uv run --locked --group mongodb docter-mcp
+```
+
+For production, use TLS and inject the authenticated URI through your secret
+manager. The MongoDB `readWrite` role on the metadata database is sufficient:
+Docter creates collections and indexes and reads, writes, and deletes staged
+metadata documents. MongoDB receives a hashed index-path identifier, snapshot
+and generation data, repository-relative paths and content hashes, symbol
+metadata (including source and docstrings), and lexical lookup inputs. With
+LanceDB, embeddings and vector queries stay local. The app database is unchanged.
+
+Docter writes a complete metadata snapshot before atomically switching the
+active-generation pointer. Existing readers keep their original snapshot.
+Superseded snapshots are retained; only prune them with Docter stopped, and
+never remove an active snapshot. After switching providers or destinations,
+run `index_repo` with `force: true`; existing metadata is not copied.
+
+For integration tests, set `DOCTER_TEST_MONGODB_URL` to a disposable server URI.
+The test user must be able to create and drop temporary databases. Run
+`uv run --locked --group mongodb pytest mcp_server/tests/test_mongodb.py`.
 
 ### Azure AI Search vectors
 
@@ -346,8 +378,8 @@ fastembed runs locally; its first use may download the configured model. Model f
 are cached under `<index_dir>/models`. SQLite stores file content hashes and symbol
 metadata in `<index_dir>/<sha1(canonical_repo_path)>/symbols.sqlite3`; LanceDB vectors
 live alongside it in `vectors/`. These are the defaults; either store can use
-PostgreSQL independently, and vectors can use Azure AI Search. Existing local indexes
-need no migration. A refresh reuses
+PostgreSQL independently. Metadata can also use MongoDB; vectors can use Azure AI
+Search or Amazon OpenSearch. Existing local indexes need no migration. A refresh reuses
 unchanged symbols and vectors, embeds only changed/new files, and removes deleted
 or newly ignored files from the active index.
 `force=true` reparses and re-embeds every eligible file. `files_indexed` counts processed

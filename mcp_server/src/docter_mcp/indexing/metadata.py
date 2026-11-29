@@ -71,8 +71,21 @@ def create_index_metadata(
                 "PostgreSQL index metadata requires the docter-mcp[postgres] extra."
             ) from None
         return PostgresIndexMetadata(url, index_key, create=create)
+    if provider == "mongodb":
+        if not url or not index_key:
+            raise ValueError("MongoDB metadata requires a connection URL and an index key.")
+        try:
+            from docter_mcp.indexing.mongodb import MongoIndexMetadata
+        except ModuleNotFoundError as exc:
+            if exc.name != "pymongo":
+                raise
+            raise RuntimeError(
+                "MongoDB index metadata requires the optional PyMongo driver. "
+                "Run `uv sync --group mongodb`."
+            ) from None
+        return MongoIndexMetadata(url, index_key)
     raise ValueError(
-        f"Unsupported metadata provider {provider!r}; expected 'sqlite' or 'postgres'."
+        f"Unsupported metadata provider {provider!r}; expected 'sqlite', 'postgres', or 'mongodb'."
     )
 
 

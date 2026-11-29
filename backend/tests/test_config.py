@@ -171,6 +171,23 @@ def test_azure_search_forwards_only_its_vector_settings(monkeypatch: pytest.Monk
     assert "azure_search_api_key" not in settings.model_dump()
 
 
+def test_mongodb_metadata_settings_are_independent_and_redacted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    url = "mongodb://user:test-secret@localhost/docter?authSource=admin"
+    monkeypatch.setenv("DOCTER_INDEX_METADATA_URL", url)
+    assert "DOCTER_INDEX_METADATA_URL" not in Settings().mcp_env
+    monkeypatch.setenv("DOCTER_INDEX_METADATA_PROVIDER", "mongodb")
+    settings = Settings()
+    assert settings.mcp_env == {
+        "DOCTER_INDEX_METADATA_PROVIDER": "mongodb",
+        "DOCTER_INDEX_VECTOR_PROVIDER": "lancedb",
+        "DOCTER_INDEX_METADATA_URL": url,
+    }
+    assert "test-secret" not in repr(settings)
+    assert "index_metadata_url" not in settings.model_dump()
+
+
 def test_opensearch_settings_forward_chain_only_when_selected(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
