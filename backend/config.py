@@ -1,6 +1,7 @@
 """Application settings loaded from the environment (prefix ``DOCTER_``)."""
 
 import os
+import re
 import shlex
 from functools import lru_cache
 from pathlib import Path
@@ -102,7 +103,9 @@ class Settings(BaseSettings):
     frontend_dist_dir: Path = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     mcp_command: str = "uv run docter-mcp"
     index_metadata_provider: Literal["sqlite", "postgres", "mongodb"] = "sqlite"
-    index_vector_provider: Literal["lancedb", "pgvector", "azure_search", "opensearch"] = "lancedb"
+    index_vector_provider: Literal[
+        "lancedb", "pgvector", "azure_search", "opensearch", "mongodb_atlas"
+    ] = "lancedb"
     index_metadata_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
     index_vector_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
     azure_search_endpoint: SecretStr | None = Field(default=None, repr=False, exclude=True)
@@ -111,6 +114,8 @@ class Settings(BaseSettings):
     opensearch_endpoint: SecretStr | None = Field(default=None, repr=False, exclude=True)
     opensearch_region: str | None = None
     opensearch_index: str | None = None
+    mongodb_vector_collection: str | None = None
+    mongodb_vector_index: str | None = None
 
     @model_validator(mode="after")
     def _check_index_urls(self) -> "Settings":
@@ -156,6 +161,20 @@ class Settings(BaseSettings):
                 "The opensearch vector provider requires DOCTER_OPENSEARCH_ENDPOINT, "
                 "DOCTER_OPENSEARCH_REGION, and DOCTER_OPENSEARCH_INDEX."
             )
+        if self.index_vector_provider == "mongodb_atlas":
+            if self.index_vector_url is None or not re.fullmatch(
+                r"mongodb(?:\+srv)?://[^/?#\s]+/[^/?#\s]+(?:\?[^#]*)?",
+                self.index_vector_url.get_secret_value(),
+            ):
+                raise ValueError(
+                    "The mongodb_atlas provider requires DOCTER_INDEX_VECTOR_URL "
+                    "with a mongodb:// or mongodb+srv:// scheme and a database name."
+                )
+            if not self.mongodb_vector_collection or not self.mongodb_vector_index:
+                raise ValueError(
+                    "The mongodb_atlas provider requires DOCTER_MONGODB_VECTOR_COLLECTION "
+                    "and DOCTER_MONGODB_VECTOR_INDEX."
+                )
         return self
 
     @field_validator("data_dir", "frontend_dist_dir", mode="after")
@@ -222,8 +241,14 @@ class Settings(BaseSettings):
         }
         if self.index_metadata_provider != "sqlite" and self.index_metadata_url is not None:
             env["DOCTER_INDEX_METADATA_URL"] = self.index_metadata_url.get_secret_value()
-        if self.index_vector_provider == "pgvector" and self.index_vector_url is not None:
+        if (
+            self.index_vector_provider in {"pgvector", "mongodb_atlas"}
+            and self.index_vector_url is not None
+        ):
             env["DOCTER_INDEX_VECTOR_URL"] = self.index_vector_url.get_secret_value()
+        if self.index_vector_provider == "mongodb_atlas":
+            env["DOCTER_MONGODB_VECTOR_COLLECTION"] = self.mongodb_vector_collection or ""
+            env["DOCTER_MONGODB_VECTOR_INDEX"] = self.mongodb_vector_index or ""
         if self.index_vector_provider == "azure_search":
             env.update(self._azure_search_env)
         if self.index_vector_provider == "opensearch":

@@ -61,8 +61,9 @@ fields. Define configuration on this class, not as module-level variables in con
 | `DOCTER_MCP_COMMAND`       | `uv run docter-mcp`            | Command that starts the Docter MCP server (shell-style quoting) |
 | `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | MCP index metadata provider: `sqlite`, `postgres`, or `mongodb` |
 | `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL or MongoDB URL; required for non-SQLite MCP metadata |
-| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | MCP index vector provider: `lancedb`, `pgvector`, `azure_search`, or `opensearch` |
-| `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL, required only when MCP vectors use `pgvector` |
+| `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | MCP index vector provider: `lancedb`, `pgvector`, `azure_search`, `opensearch`, or `mongodb_atlas` |
+| `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL for `pgvector`, or MongoDB URI with a database name for `mongodb_atlas` |
+| `DOCTER_MONGODB_VECTOR_COLLECTION`, `DOCTER_MONGODB_VECTOR_INDEX` | unset | Required only for `mongodb_atlas`; see the [Atlas Vector Search setup](../mcp_server/README.md#mongodb-atlas-vector-search) |
 | `DOCTER_AZURE_SEARCH_ENDPOINT`, `DOCTER_AZURE_SEARCH_INDEX`, `DOCTER_AZURE_SEARCH_API_KEY` | unset | Required only when MCP vectors use `azure_search`; see the [Azure AI Search setup](../mcp_server/README.md#azure-ai-search-vectors) |
 | `DOCTER_OPENSEARCH_ENDPOINT`, `DOCTER_OPENSEARCH_REGION`, `DOCTER_OPENSEARCH_INDEX` | unset | Required only for `opensearch`; see the [Amazon OpenSearch Service setup](../mcp_server/README.md#amazon-opensearch-service-vectors) |
 
@@ -148,6 +149,13 @@ Follow the [MongoDB metadata setup](../mcp_server/README.md#mongodb-index-metada
 and set `DOCTER_MCP_COMMAND='uv run --locked --group mongodb docter-mcp'`.
 This changes MCP metadata only; the app database and vector provider are
 configured independently.
+
+### MongoDB Atlas MCP vectors
+
+Follow the [Atlas Vector Search setup](../mcp_server/README.md#mongodb-atlas-vector-search)
+and set `DOCTER_MCP_COMMAND='uv run --locked --group mongodb docter-mcp'`.
+The vector URI is independent of the metadata URI, and Atlas vectors do not require
+MongoDB metadata.
 
 ### SQL schema migrations
 

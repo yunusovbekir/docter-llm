@@ -56,6 +56,8 @@ def create_vector_store(
     opensearch_endpoint: str | None = None,
     opensearch_region: str | None = None,
     opensearch_index: str | None = None,
+    mongodb_collection: str | None = None,
+    mongodb_index: str | None = None,
 ) -> VectorStore:
     """Create the selected vector store."""
     if provider == "lancedb":
@@ -88,9 +90,23 @@ def create_vector_store(
         return OpenSearchVectorStore(
             path.parent, opensearch_endpoint, opensearch_region, opensearch_index
         )
+    if provider == "mongodb_atlas":
+        from docter_mcp.config import validate_mongodb_vector_settings
+
+        validate_mongodb_vector_settings(url, mongodb_collection, mongodb_index)
+        assert url and mongodb_collection and mongodb_index
+        try:
+            from docter_mcp.indexing.mongodb_atlas import MongoAtlasVectorStore
+        except ModuleNotFoundError as exc:
+            if exc.name != "pymongo":
+                raise
+            raise RuntimeError(
+                "MongoDB Atlas Vector Search requires PyMongo. Run `uv sync --group mongodb`."
+            ) from None
+        return MongoAtlasVectorStore(path.parent, url, mongodb_collection, mongodb_index)
     raise ValueError(
         f"Unsupported vector provider {provider!r}; expected 'lancedb', 'pgvector', "
-        "'azure_search', or 'opensearch'."
+        "'azure_search', 'opensearch', or 'mongodb_atlas'."
     )
 
 
