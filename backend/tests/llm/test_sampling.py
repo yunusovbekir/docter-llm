@@ -16,7 +16,7 @@ from backend.llm import Completion, LLMError, LLMGateway, Usage
 from backend.llm.sampling import SamplingHandler
 from backend.main import create_app
 from backend.mcp_client import MCPManager
-from backend.models.settings import AppSettings
+from backend.models.settings import LLMSettings
 from backend.tests.llm.test_gateway import response
 
 
@@ -27,7 +27,7 @@ from backend.tests.llm.test_gateway import response
 async def test_sampling_maps_text_and_limits(
     monkeypatch: pytest.MonkeyPatch, finish: str, expected: str
 ) -> None:
-    gateway = LLMGateway(AppSettings(), None)
+    gateway = LLMGateway(LLMSettings(), None)
     complete = AsyncMock(
         return_value=Completion("answer", "actual-model", finish, Usage(10, 5, 0.1))
     )
@@ -88,7 +88,7 @@ async def test_sampling_rejects_unsupported_input(unsupported: str) -> None:
 
 
 async def test_sampling_returns_protocol_error(monkeypatch: pytest.MonkeyPatch) -> None:
-    gateway = LLMGateway(AppSettings(), None)
+    gateway = LLMGateway(LLMSettings(), None)
     monkeypatch.setattr(gateway, "complete", AsyncMock(side_effect=LLMError("Provider failed")))
     result = await SamplingHandler(AsyncMock(return_value=gateway))(
         Mock(spec=ClientRequestContext),

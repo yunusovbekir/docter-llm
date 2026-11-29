@@ -22,6 +22,7 @@ from backend.llm.sampling import SamplingHandler
 from backend.logging_config import configure_logging
 from backend.mcp_client import MCPManager
 from backend.middleware import RequestIDMiddleware
+from backend.persistence.sql import SqlSettingsStore
 from backend.services.indexing import IndexingService
 from backend.services.review import ReviewService
 from backend.services.secrets import ApiKeyStore
@@ -54,7 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
             async def gateway_factory() -> LLMGateway:
                 async with sessionmaker() as session:
-                    return await SettingsService(session, ApiKeyStore()).gateway()
+                    return await SettingsService(SqlSettingsStore(session), ApiKeyStore()).gateway()
 
             mcp = MCPManager(
                 resolved.mcp_command_args,

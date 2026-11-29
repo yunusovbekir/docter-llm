@@ -59,6 +59,19 @@ class AppSettings(SQLModel, table=True):
     max_agent_steps: int = Settings.DEFAULT_MAX_AGENT_STEPS
 
 
+class LLMSettings(BaseModel):
+    """Non-secret settings snapshot, independent of the persistence backend."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    provider: str = Settings.DEFAULT_PROVIDER
+    model: str = Settings.DEFAULT_MODEL
+    base_url: str | None = None
+    embedding_model: str = Settings.DEFAULT_EMBEDDING_MODEL
+    temperature: float = Settings.DEFAULT_TEMPERATURE
+    max_agent_steps: int = Settings.DEFAULT_MAX_AGENT_STEPS
+
+
 class SettingsRead(BaseModel):
     """Response body of ``GET``/``PUT /api/settings``."""
 
@@ -71,13 +84,8 @@ class SettingsRead(BaseModel):
     has_api_key: bool
 
 
-class SettingsUpdate(BaseModel):
-    """Request body of ``PUT /api/settings``.
-
-    Omitted fields are left unchanged. ``base_url`` may be ``null`` or ``""`` to clear it.
-    ``api_key``: omitted or ``null`` keeps the stored key, ``""`` deletes it, any other
-    value replaces it.
-    """
+class SettingsPatch(BaseModel):
+    """Non-secret updates; omitted fields are left unchanged."""
 
     model_config = ConfigDict(extra="forbid")
 
@@ -87,7 +95,6 @@ class SettingsUpdate(BaseModel):
     embedding_model: NonEmptyStr | None = None
     temperature: Temperature | None = None
     max_agent_steps: MaxAgentSteps | None = None
-    api_key: SecretStr | None = None
 
     @field_validator("base_url", mode="before")
     @classmethod
@@ -100,6 +107,17 @@ class SettingsUpdate(BaseModel):
             if name in self.model_fields_set and getattr(self, name) is None:
                 raise ValueError(f"{name} cannot be null")
         return self
+
+
+class SettingsUpdate(SettingsPatch):
+    """Request body of ``PUT /api/settings``.
+
+    Omitted fields are left unchanged. ``base_url`` may be ``null`` or ``""`` to clear it.
+    ``api_key``: omitted or ``null`` keeps the stored key, ``""`` deletes it, any other
+    value replaces it.
+    """
+
+    api_key: SecretStr | None = None
 
 
 class ConnectionTestResult(BaseModel):

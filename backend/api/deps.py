@@ -8,6 +8,7 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from backend.db import get_session
 from backend.git.service import GitService
 from backend.mcp_client import MCPManager
+from backend.persistence.sql import SqlProjectStore, SqlSettingsStore
 from backend.services.indexing import IndexingService
 from backend.services.projects import ProjectService
 from backend.services.review import ReviewService
@@ -27,16 +28,16 @@ ApiKeyStoreDep = Annotated[ApiKeyStore, Depends(get_api_key_store)]
 
 
 def get_settings_service(session: SessionDep, keys: ApiKeyStoreDep) -> SettingsService:
-    """Provide a ``SettingsService`` bound to the request's session."""
-    return SettingsService(session, keys)
+    """Provide settings operations backed by the request's SQL store."""
+    return SettingsService(SqlSettingsStore(session), keys)
 
 
 SettingsServiceDep = Annotated[SettingsService, Depends(get_settings_service)]
 
 
 def get_project_service(session: SessionDep) -> ProjectService:
-    """Provide a ``ProjectService`` bound to the request's session."""
-    return ProjectService(session)
+    """Provide project operations backed by the request's SQL store."""
+    return ProjectService(SqlProjectStore(session))
 
 
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]

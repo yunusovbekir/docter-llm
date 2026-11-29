@@ -20,7 +20,6 @@ from backend.config import Settings
 from backend.errors import DocterError
 from backend.mcp_client import MCPManager
 from backend.models import (
-    AppSettings,
     Change,
     ChangeHunk,
     ChangeSet,
@@ -42,6 +41,7 @@ from backend.models.chat import (
 from backend.models.project import IndexStatus
 from backend.models.session import RunStatus
 from backend.models.types import utcnow
+from backend.persistence.sql import SqlSettingsStore
 from backend.services.changes import DbChangeSink, get_change, list_change_sets
 from backend.services.projects import ProjectNotFoundError
 from backend.services.secrets import ApiKeyStore
@@ -293,10 +293,11 @@ class SessionService:
             async with send:
                 try:
                     async with self._sessions() as db:
-                        settings = (
-                            await db.get(AppSettings, Settings.SETTINGS_ROW_ID) or AppSettings()
+                        store = SqlSettingsStore(db)
+                        settings = await store.load()
+                        gateway = await SettingsService(store, ApiKeyStore()).gateway(
+                            settings=settings
                         )
-                        gateway = await SettingsService(db, ApiKeyStore()).gateway()
                     orchestrator = Orchestrator(
                         gateway,
                         self._mcp,
