@@ -81,6 +81,7 @@ def test_mongodb_snapshot_lookup_ranking_and_failed_stage(mongo_url: str, tmp_pa
 async def test_mongodb_with_lancedb_and_uncertain_manifest(
     mongo_url: str, repo: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from pymongo.collation import Collation
     from pymongo.collection import Collection
     from pymongo.errors import AutoReconnect
 
@@ -113,8 +114,15 @@ async def test_mongodb_with_lancedb_and_uncertain_manifest(
     source.write_text("def mongo_example(): return 'new'\n", encoding="utf-8")
     real_replace = Collection.replace_one
 
-    def lose_reply(self: Collection[dict[str, object]], *_args: object, **_kwargs: object) -> None:
-        real_replace(self, *_args, **_kwargs)  # type: ignore[arg-type]
+    def lose_reply(
+        self: Collection[dict[str, object]],
+        filter: dict[str, str],
+        replacement: dict[str, object],
+        *,
+        upsert: bool,
+        collation: Collation,
+    ) -> None:
+        real_replace(self, filter, replacement, upsert=upsert, collation=collation)
         raise AutoReconnect("credentials must not appear")
 
     with monkeypatch.context() as patch:
