@@ -59,8 +59,8 @@ fields. Define configuration on this class, not as module-level variables in con
 | `DOCTER_CORS_ORIGINS`      | `["http://localhost:5173"]`    | Allowed CORS origins, given as a JSON list          |
 | `DOCTER_FRONTEND_DIST_DIR` | `<repo>/frontend/dist`         | Directory containing the built Vue app              |
 | `DOCTER_MCP_COMMAND`       | `uv run docter-mcp`            | Command that starts the Docter MCP server (shell-style quoting) |
-| `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | MCP index metadata provider: `sqlite` or `postgres` |
-| `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL URL, required only when MCP metadata uses `postgres` |
+| `DOCTER_INDEX_METADATA_PROVIDER` | `sqlite` | MCP index metadata provider: `sqlite`, `postgres`, or `mongodb` |
+| `DOCTER_INDEX_METADATA_URL` | unset | Native PostgreSQL or MongoDB URL; required for non-SQLite MCP metadata |
 | `DOCTER_INDEX_VECTOR_PROVIDER` | `lancedb` | MCP index vector provider: `lancedb`, `pgvector`, `azure_search`, or `opensearch` |
 | `DOCTER_INDEX_VECTOR_URL` | unset | Native PostgreSQL URL, required only when MCP vectors use `pgvector` |
 | `DOCTER_AZURE_SEARCH_ENDPOINT`, `DOCTER_AZURE_SEARCH_INDEX`, `DOCTER_AZURE_SEARCH_API_KEY` | unset | Required only when MCP vectors use `azure_search`; see the [Azure AI Search setup](../mcp_server/README.md#azure-ai-search-vectors) |
@@ -141,6 +141,13 @@ at its local default. For example, select only `pgvector` and set only
 URLs are never inferred from one another. The
 [MCP PostgreSQL index guide](../mcp_server/README.md#postgresql-index-stores)
 details permissions, reindexing, and what data each remote store receives.
+
+### MongoDB MCP metadata
+
+Follow the [MongoDB metadata setup](../mcp_server/README.md#mongodb-index-metadata)
+and set `DOCTER_MCP_COMMAND='uv run --locked --group mongodb docter-mcp'`.
+This changes MCP metadata only; the app database and vector provider are
+configured independently.
 
 ### SQL schema migrations
 

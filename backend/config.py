@@ -101,7 +101,7 @@ class Settings(BaseSettings):
     cors_origins: list[str] = ["http://localhost:5173"]
     frontend_dist_dir: Path = Path(__file__).resolve().parent.parent / "frontend" / "dist"
     mcp_command: str = "uv run docter-mcp"
-    index_metadata_provider: Literal["sqlite", "postgres"] = "sqlite"
+    index_metadata_provider: Literal["sqlite", "postgres", "mongodb"] = "sqlite"
     index_vector_provider: Literal["lancedb", "pgvector", "azure_search", "opensearch"] = "lancedb"
     index_metadata_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
     index_vector_url: SecretStr | None = Field(default=None, repr=False, exclude=True)
@@ -123,6 +123,16 @@ class Settings(BaseSettings):
             raise ValueError(
                 "The postgres metadata provider requires DOCTER_INDEX_METADATA_URL "
                 "with a postgresql:// or postgres:// scheme."
+            )
+        if self.index_metadata_provider == "mongodb" and (
+            self.index_metadata_url is None
+            or not self.index_metadata_url.get_secret_value().startswith(
+                ("mongodb://", "mongodb+srv://")
+            )
+        ):
+            raise ValueError(
+                "The mongodb metadata provider requires DOCTER_INDEX_METADATA_URL "
+                "with a mongodb:// or mongodb+srv:// scheme and a database name."
             )
         if self.index_vector_provider == "pgvector" and (
             self.index_vector_url is None
@@ -210,7 +220,7 @@ class Settings(BaseSettings):
             "DOCTER_INDEX_METADATA_PROVIDER": self.index_metadata_provider,
             "DOCTER_INDEX_VECTOR_PROVIDER": self.index_vector_provider,
         }
-        if self.index_metadata_provider == "postgres" and self.index_metadata_url is not None:
+        if self.index_metadata_provider != "sqlite" and self.index_metadata_url is not None:
             env["DOCTER_INDEX_METADATA_URL"] = self.index_metadata_url.get_secret_value()
         if self.index_vector_provider == "pgvector" and self.index_vector_url is not None:
             env["DOCTER_INDEX_VECTOR_URL"] = self.index_vector_url.get_secret_value()
