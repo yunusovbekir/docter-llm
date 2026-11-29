@@ -144,10 +144,7 @@ async def test_delete_history_and_worktree_keeps_branch(
         branch = row["branch_name"]
         commit = repo.commit(branch).hexsha
         if worktree_state == "already_removed":
-            async with app.state.sessionmaker() as db:
-                saved = await db.get(Session, session_id)
-                assert saved is not None
-            await app.state.git.remove_worktree(saved)
+            await app.state.git.remove_worktree(session_id)
     original_head = repo.head.commit.hexsha
 
     response = await client.delete(f"/api/sessions/{session_id}")
@@ -251,7 +248,8 @@ async def test_delete_serializes_approval_and_new_chat(
     changes = await _proposals(app, session_id, [ChangeStatus.PENDING])
     pause = Pause()
 
-    async def remove_worktree(session: Session) -> None:
+    async def remove_worktree(removing_id: int) -> None:
+        assert removing_id == session_id
         await pause.wait()
 
     monkeypatch.setattr(app.state.git, "remove_worktree", remove_worktree)

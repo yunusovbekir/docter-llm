@@ -23,6 +23,7 @@ from backend.logging_config import configure_logging
 from backend.mcp_client import MCPManager
 from backend.middleware import RequestIDMiddleware
 from backend.persistence.sql import SqlSettingsStore
+from backend.persistence.sql_sessions import SqlSessionStore
 from backend.services.indexing import IndexingService
 from backend.services.review import ReviewService
 from backend.services.secrets import ApiKeyStore
@@ -68,7 +69,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             indexing = IndexingService(sessionmaker, mcp)
             resources.push_async_callback(indexing.close)
             app.state.indexing = indexing
-            sessions = SessionService(sessionmaker, mcp)
+            sessions = SessionService(SqlSessionStore(sessionmaker), sessionmaker, mcp)
             resources.push_async_callback(sessions.close)
             app.state.sessions = sessions
             app.state.review = ReviewService(sessionmaker, app.state.git, sessions)

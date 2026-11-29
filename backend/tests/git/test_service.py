@@ -297,8 +297,9 @@ async def test_remove_keeps_branch_and_recreation_resumes_it(approval: Approval)
     with Repo(approval.worktree) as worktree:
         commit = worktree.head.commit.hexsha
 
-    await approval.service.remove_worktree(approval.session)
-    await approval.service.remove_worktree(approval.session)
+    assert approval.session.id is not None
+    await approval.service.remove_worktree(approval.session.id)
+    await approval.service.remove_worktree(approval.session.id)
 
     assert not approval.worktree.exists()
     async with approval.sessions() as db:
@@ -323,7 +324,8 @@ async def test_dirty_session_worktree_is_not_overwritten_or_removed(approval: Ap
     with pytest.raises(GitOperationError, match="uncommitted"):
         await approval.service.apply_hunks(other, [0])
     with pytest.raises(GitOperationError):
-        await approval.service.remove_worktree(approval.session)
+        assert approval.session.id is not None
+        await approval.service.remove_worktree(approval.session.id)
 
     assert dirty.read_text() == "keep me\n"
 

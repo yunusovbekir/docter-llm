@@ -10,8 +10,9 @@ from sqlmodel.ext.asyncio.session import AsyncSession
 from backend.agent.changes import Error, Ok
 from backend.errors import DocterError
 from backend.git.patches import InvalidPatchError, validate_patch
-from backend.models import Change, ChangeHunk, ChangeSet, Comment, Project, Session
+from backend.models import Change, ChangeHunk, ChangeSet, Comment, Project
 from backend.models.changes import ChangeHunkRead, ChangeRead, ChangeSetRead, CommentRead
+from backend.persistence.sql import SqlSessionRecords
 from docter_contract import ProposePatchOutput
 
 
@@ -43,8 +44,8 @@ class DbChangeSink:
             change_set = await db.get(ChangeSet, self._change_set_id)
             if change_set is None:
                 return Error("The agent run's change set no longer exists.")
-            session = await db.get(Session, change_set.session_id)
-            project = await db.get(Project, session.project_id) if session is not None else None
+            project_id = await SqlSessionRecords(db).project_id(change_set.session_id)
+            project = await db.get(Project, project_id) if project_id is not None else None
             if project is None:
                 return Error("The proposal's session or project no longer exists.")
             try:
