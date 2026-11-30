@@ -116,6 +116,36 @@ PostgreSQL database using the same URL scheme, then run
 `uv run --group postgres pytest backend/tests/test_postgres.py`. The test role
 needs permission to create and drop its temporary schemas.
 
+### MongoDB project and settings adapters (integration tests only)
+
+The backend has optional MongoDB adapters for the project and non-secret settings
+store interfaces. They are not wired into the application: `DOCTER_DATABASE_URL`
+still selects only SQLite or PostgreSQL, and MCP store configuration is unchanged.
+Sessions and their project foreign keys remain in SQL; these adapters do not
+migrate existing data or enforce relationships to SQL records.
+
+The project adapter needs a MongoDB replica set for atomic ID allocation and
+insertion. To run the same contract tests against SQLite and MongoDB without cloud
+credentials, start a disposable local replica set:
+
+```bash
+uv sync --locked --group mongodb
+docker run --rm -d --name docter-mongo-contract -p 127.0.0.1:37029:27017 \
+  mongo:8.0 --replSet rs0 --bind_ip_all
+docker exec docter-mongo-contract mongosh --quiet --eval 'rs.initiate()'
+# Once `db.hello().isWritablePrimary` is true in mongosh:
+DOCTER_TEST_MONGODB_URL='mongodb://127.0.0.1:37029/?directConnection=true' \
+  uv run --locked --group mongodb pytest backend/tests/test_persistence_contract.py
+docker stop docter-mongo-contract
+```
+
+Without `DOCTER_TEST_MONGODB_URL`, the MongoDB cases are skipped. The test role
+must be able to create and drop temporary `docter_contract_*` databases. If used
+with a remote MongoDB server, the adapters send project IDs, names, local
+repository paths, branches, indexing state and timestamps, plus non-secret LLM
+settings (including the provider base URL). They do not send API keys, repository
+contents, or session data.
+
 ### Sharing PostgreSQL with MCP
 
 Once the database exists, ask its administrator to enable

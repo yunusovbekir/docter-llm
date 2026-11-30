@@ -48,7 +48,7 @@ module = ["psycopg.*", "botocore.*", "pymongo.*"]
 ignore_missing_imports = true
 
 [dependency-groups]
-mongodb = ["docter-mcp[mongodb]"]
+mongodb = ["docter[mongodb]", "docter-mcp[mongodb]"]
 opensearch = ["docter-mcp[opensearch]"]
 postgres = ["docter[postgres]", "docter-mcp[postgres]"]
 dev = [
