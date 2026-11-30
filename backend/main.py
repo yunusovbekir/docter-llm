@@ -23,6 +23,7 @@ from backend.logging_config import configure_logging
 from backend.mcp_client import MCPManager
 from backend.middleware import RequestIDMiddleware
 from backend.persistence.sql import SqlSettingsStore
+from backend.persistence.sql_changes import SqlChangeStore
 from backend.persistence.sql_sessions import SqlSessionStore
 from backend.services.indexing import IndexingService
 from backend.services.review import ReviewService
@@ -52,7 +53,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             sessionmaker = create_sessionmaker(engine)
             app.state.engine = engine
             app.state.sessionmaker = sessionmaker
-            app.state.git = GitService(sessionmaker, resolved.worktrees_dir)
+            changes = SqlChangeStore(sessionmaker)
+            app.state.git = GitService(changes, resolved.worktrees_dir)
 
             async def gateway_factory() -> LLMGateway:
                 async with sessionmaker() as session:
@@ -69,10 +71,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             indexing = IndexingService(sessionmaker, mcp)
             resources.push_async_callback(indexing.close)
             app.state.indexing = indexing
-            sessions = SessionService(SqlSessionStore(sessionmaker), sessionmaker, mcp)
+            sessions = SessionService(
+                SqlSessionStore(sessionmaker), sessionmaker, mcp, changes=changes
+            )
             resources.push_async_callback(sessions.close)
             app.state.sessions = sessions
-            app.state.review = ReviewService(sessionmaker, app.state.git, sessions)
+            app.state.review = ReviewService(changes, app.state.git, sessions)
             with redact_postgres_errors(engine):
                 await create_all(engine)
                 await indexing.recover()

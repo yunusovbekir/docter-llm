@@ -267,7 +267,7 @@ the client polls the backend for progress rather than opening an SSE stream.
 | `api/`              | HTTP routers (`health.py`, `settings.py`, `projects.py`, `sessions.py`, `changes.py`), shared SSE transport, and dependencies (`deps.py`) |
 | `models/`           | SQLModel tables, the separate Pydantic request/response schemas, and `UTCDateTime` |
 | `services/`         | Settings, projects, indexing jobs, session/chat workers, persisted changes/reviews, and the keyring-backed `ApiKeyStore` |
-| `persistence/`      | Typed stores for project registration, non-secret settings, and sessions/messages; SQLModel adapters use the existing app database |
+| `persistence/`      | Typed stores for project registration, non-secret settings, sessions/messages, and change/review records; SQLModel adapters use the existing app database |
 | `git/`              | Repository inspection, patch validation/isolated previews, and session worktree approvals |
 | `mcp_client/`       | `MCPManager` (`manager.py`): runs the Docter MCP server over stdio and calls its tools |
 | `llm/`             | LiteLLM gateway, typed completion events, MCP tool conversion, and sampling callback |
@@ -575,7 +575,11 @@ require a single backend worker.
 ### Git approvals
 
 The app-scoped `GitService` (`git/service.py`, injected with `GitServiceDep`)
-exposes `apply_hunks(change, hunk_indices)` for persisted changes. It creates
+exposes `apply_hunks(change, hunk_indices)` for persisted changes. Proposal
+validation and review decisions use a typed changes store. The SQL adapter uses
+the app database, keeping proposal and hunk writes atomic and staging revision
+comments in the same commit as the run reservation. No new remote service or
+data transfer is introduced. Git creates
 `worktrees_dir/<session_id>` on first approval, branching from the project's
 current **HEAD**, not its uncommitted changes. The branch is `docsmith/<session_id>`
 (integer session ids are already short); if that name already exists, a UUID

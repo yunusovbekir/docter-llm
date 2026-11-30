@@ -24,6 +24,7 @@ from backend.models.chat import (
     SessionRead,
     SessionSummary,
 )
+from backend.persistence.changes import ChangeStore
 from backend.persistence.sessions import (
     MessageWrite,
     RevisionFeedback,
@@ -60,11 +61,14 @@ class SessionService:
         store: SessionStore,
         sessions: async_sessionmaker[AsyncSession],
         mcp: MCPManager,
+        *,
+        changes: ChangeStore,
     ) -> None:
-        """Inject session persistence, SQL for settings/proposals, and the shared MCP client."""
+        """Inject session and proposal stores, SQL for settings, and the MCP client."""
         self._store = store
         self._sessions = sessions
         self._mcp = mcp
+        self._changes = changes
         self._runs: dict[int, ChatRun] = {}
         self._lock = asyncio.Lock()
 
@@ -138,7 +142,8 @@ class SessionService:
 
     async def get_changes(self, session_id: int) -> list[ChangeSetRead]:
         """Return persisted run-scoped proposals and their diff-viewer contents."""
-        return await self._store.get_changes(session_id)
+        async with self._changes.open() as records:
+            return await records.list_change_sets(session_id)
 
     async def cancel(self, session_id: int) -> None:
         """Cancel and await the session's current run; idle sessions are unchanged."""
@@ -186,7 +191,7 @@ class SessionService:
                         gateway,
                         self._mcp,
                         DbChangeSink(
-                            self._sessions,
+                            self._changes,
                             reservation.change_set_id,
                             parent_change_id=parent_change_id,
                         ),

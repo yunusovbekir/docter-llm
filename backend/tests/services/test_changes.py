@@ -8,11 +8,13 @@ import pytest
 from fastapi import FastAPI
 from httpx import AsyncClient
 from sqlmodel import select
+from sqlmodel.ext.asyncio.session import AsyncSession
 
 from backend.agent.changes import Error, Ok
 from backend.models import Change, ChangeHunk, ChangeSet, Project, Session
 from backend.models.change import ChangeStatus
-from backend.services.changes import DbChangeSink, list_change_sets
+from backend.persistence.sql_changes import SqlChangeStore
+from backend.services.changes import DbChangeSink
 from backend.tests.git_utils import GitRepoFactory
 from docter_contract import ProposePatchOutput
 
@@ -38,7 +40,10 @@ async def proposal(
         db.add(change_set)
         await db.commit()
         assert change_set.id is not None
-    yield DbChangeSink(app.state.sessionmaker, change_set.id), Path(repo.working_tree_dir)
+    yield (
+        DbChangeSink(SqlChangeStore(app.state.sessionmaker), change_set.id),
+        Path(repo.working_tree_dir),
+    )
 
 
 def _change(
@@ -74,6 +79,26 @@ async def test_valid_patch_is_persisted_atomically_without_applying(
         assert hunk.index == 0
         assert hunk.header == "@@ -1 +1 @@"
         assert hunk.status is ChangeStatus.PENDING
+
+
+async def test_proposal_commit_failure_rolls_back_change_and_hunks(
+    app: FastAPI, proposal: tuple[DbChangeSink, Path], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    sink, _ = proposal
+
+    async def fail_commit(db: AsyncSession) -> None:
+        await db.flush()
+        assert (await db.exec(select(Change))).one().id is not None
+        assert (await db.exec(select(ChangeHunk))).one().id is not None
+        raise RuntimeError("proposal commit failed")
+
+    monkeypatch.setattr(AsyncSession, "commit", fail_commit)
+    with pytest.raises(RuntimeError, match="proposal commit failed"):
+        await sink.add(_change())
+
+    async with app.state.sessionmaker() as db:
+        assert (await db.exec(select(Change))).all() == []
+        assert (await db.exec(select(ChangeHunk))).all() == []
 
 
 @pytest.mark.parametrize(
@@ -179,7 +204,8 @@ async def test_multiple_hunks_are_parsed_and_snapshots_survive_file_changes(
 
     async with app.state.sessionmaker() as db:
         change_set = (await db.exec(select(ChangeSet))).one()
-        result = await list_change_sets(db, change_set.session_id)
+    async with SqlChangeStore(app.state.sessionmaker).open() as records:
+        result = await records.list_change_sets(change_set.session_id)
     saved = result[0].changes[0]
     assert saved.original_content == before
     assert saved.proposed_content == after
