@@ -4,19 +4,13 @@ import asyncio
 import json
 from collections.abc import Sequence
 
-from sqlalchemy.ext.asyncio import async_sessionmaker
-from sqlmodel import col, select
-from sqlmodel.ext.asyncio.session import AsyncSession
-
 from backend.errors import DocterError
 from backend.git.patches import InvalidPatchError
 from backend.git.service import GitService
-from backend.models import Change, ChangeHunk, ChangeSet
 from backend.models.change import ChangeStatus
-from backend.models.changes import ChangeRead, CommentCreate
+from backend.models.changes import ChangeHunkRead, ChangeRead, CommentCreate
+from backend.persistence.changes import ChangeSnapshot, ChangeStore
 from backend.persistence.sessions import RevisionFeedback, SessionNotFoundError
-from backend.persistence.sql import SqlSessionRecords
-from backend.services.changes import get_change, get_change_read, get_hunks
 from backend.services.sessions import ChatRun, SessionService
 
 
@@ -32,12 +26,12 @@ class ReviewService:
 
     def __init__(
         self,
-        sessions: async_sessionmaker[AsyncSession],
+        store: ChangeStore,
         git: GitService,
         chat: SessionService,
     ) -> None:
         """Bind app-wide persistence, Git operations, and the chat worker registry."""
-        self._sessions = sessions
+        self._store = store
         self._git = git
         self._chat = chat
         self._locks: dict[int, asyncio.Lock] = {}
@@ -51,70 +45,62 @@ class ReviewService:
         """Apply selected reviewable hunks and return their persisted Git result."""
         session_id = await self._session_id(change_id)
         async with self._locks.setdefault(session_id, asyncio.Lock()):
-            async with self._sessions() as db:
-                change = await get_change(db, change_id)
-                selected = _select_hunks(change, await get_hunks(db, change_id), hunks)
+            async with self._store.open() as records:
+                change = await records.get_change(change_id)
+                selected = _select_hunks(change, await records.get_hunks(change_id), hunks)
             await self._git.apply_hunks(change, selected)
-            async with self._sessions() as db:
-                return await get_change_read(db, change_id)
+            async with self._store.open() as records:
+                return await records.get_change_read(change_id)
 
     async def deny(self, change_id: int, hunks: Sequence[int] | None = None) -> ChangeRead:
         """Deny remaining or selected hunks without altering already-applied hunks."""
         session_id = await self._session_id(change_id)
-        async with self._locks.setdefault(session_id, asyncio.Lock()), self._sessions() as db:
-            change = await get_change(db, change_id)
-            rows = await get_hunks(db, change_id)
+        async with (
+            self._locks.setdefault(session_id, asyncio.Lock()),
+            self._store.open() as records,
+        ):
+            change = await records.get_change(change_id)
+            rows = await records.get_hunks(change_id)
             selected = _select_hunks(change, rows, hunks)
-            for hunk in rows:
-                if hunk.index in selected:
-                    hunk.status = ChangeStatus.DENIED
-            change.status = (
+            decisions = dict.fromkeys(selected, ChangeStatus.DENIED)
+            status = (
                 ChangeStatus.DENIED
-                if all(hunk.status == ChangeStatus.DENIED for hunk in rows)
+                if all(
+                    decisions.get(hunk.index, hunk.status) == ChangeStatus.DENIED for hunk in rows
+                )
                 else ChangeStatus.PARTIAL
             )
-            await db.commit()
-            return await get_change_read(db, change_id)
+            await records.save_decisions(change_id, status, decisions)
+            return await records.get_change_read(change_id)
 
     async def approve_all(self, session_id: int) -> list[ChangeRead]:
         """Apply remaining reviewable proposals in order, preserving prior decisions."""
         async with self._locks.setdefault(session_id, asyncio.Lock()):
-            async with self._sessions() as db:
-                await SqlSessionRecords(db).require(session_id)
-                changes = (
-                    await db.exec(
-                        select(Change)
-                        .join(ChangeSet, col(Change.change_set_id) == col(ChangeSet.id))
-                        .where(ChangeSet.session_id == session_id)
-                        .order_by(col(Change.created_at), col(Change.id))
-                    )
-                ).all()
-                pending: list[tuple[Change, list[int]]] = []
-                for change in changes:
+            async with self._store.open() as records:
+                pending: list[tuple[ChangeSnapshot, list[int]]] = []
+                for change in await records.list_changes(session_id):
                     if not _reviewable(change.status):
                         continue
-                    assert change.id is not None
-                    hunks = await get_hunks(db, change.id)
+                    hunks = await records.get_hunks(change.id)
                     remaining = [hunk.index for hunk in hunks if _reviewable(hunk.status)]
                     if remaining or not hunks:
                         pending.append((change, remaining))
             result = []
             for change, selected in pending:
                 await self._git.apply_hunks(change, selected)
-                assert change.id is not None
-                async with self._sessions() as db:
-                    result.append(await get_change_read(db, change.id))
+                async with self._store.open() as records:
+                    result.append(await records.get_change_read(change.id))
             return result
 
     async def comment(self, change_id: int, data: CommentCreate) -> ChatRun:
         """Save feedback and supersede the proposal atomically with run reservation."""
         session_id = await self._session_id(change_id)
         async with self._locks.setdefault(session_id, asyncio.Lock()):
-            async with self._sessions() as db:
-                change = await get_change(db, change_id)
+            async with self._store.open() as records:
+                change = await records.get_change(change_id)
                 if change.status != ChangeStatus.REVISED:
                     _ensure_reviewable(change)
-                hunks = await get_hunks(db, change_id)
+                hunks = await records.get_hunks(change_id)
                 if data.hunk_index is not None and not any(
                     hunk.index == data.hunk_index for hunk in hunks
                 ):
@@ -141,12 +127,11 @@ class ReviewService:
             )
 
     async def _session_id(self, change_id: int) -> int:
-        async with self._sessions() as db:
-            change = await get_change(db, change_id)
-            change_set = await db.get(ChangeSet, change.change_set_id)
-            if change_set is None:
+        async with self._store.open() as records:
+            session_id = await records.session_id(change_id)
+            if session_id is None:
                 raise SessionNotFoundError("The change's session no longer exists.")
-            return change_set.session_id
+            return session_id
 
 
 def _reviewable(status: ChangeStatus) -> bool:
@@ -158,7 +143,7 @@ def _reviewable(status: ChangeStatus) -> bool:
     }
 
 
-def _ensure_reviewable(change: Change) -> None:
+def _ensure_reviewable(change: ChangeSnapshot) -> None:
     if not _reviewable(change.status):
         raise ChangeNotReviewableError(
             f"Change {change.id} is {change.status} and cannot be reviewed again."
@@ -166,7 +151,7 @@ def _ensure_reviewable(change: Change) -> None:
 
 
 def _select_hunks(
-    change: Change, hunks: Sequence[ChangeHunk], indices: Sequence[int] | None
+    change: ChangeSnapshot, hunks: Sequence[ChangeHunkRead], indices: Sequence[int] | None
 ) -> list[int]:
     _ensure_reviewable(change)
     if indices is None:

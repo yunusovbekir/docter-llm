@@ -24,6 +24,8 @@ from backend.git.repository import GitOperationError
 from backend.git.service import ChangeNotFoundError, GitService
 from backend.models import Change, ChangeHunk, ChangeSet, Project, Session
 from backend.models.change import ChangeStatus
+from backend.persistence.changes import ChangeSnapshot
+from backend.persistence.sql_changes import SqlChangeStore
 from backend.services.changes import DbChangeSink
 from backend.tests.git_utils import TEST_ACTOR, GitRepoFactory
 from docter_contract import ProposePatchOutput
@@ -113,8 +115,8 @@ async def approval(tmp_path: Path, make_git_repo: GitRepoFactory) -> AsyncIterat
         root,
         session,
         sessions,
-        DbChangeSink(sessions, change_set.id),
-        GitService(sessions, worktrees),
+        DbChangeSink(SqlChangeStore(sessions), change_set.id),
+        GitService(SqlChangeStore(sessions), worktrees),
         worktrees / str(session.id),
     )
     await engine.dispose()
@@ -332,7 +334,7 @@ async def test_dirty_session_worktree_is_not_overwritten_or_removed(approval: Ap
 
 async def test_worktree_directory_must_be_outside_project(approval: Approval) -> None:
     change = await approval.propose()
-    service = GitService(approval.sessions, approval.root / "worktrees")
+    service = GitService(SqlChangeStore(approval.sessions), approval.root / "worktrees")
 
     with pytest.raises(GitOperationError, match="outside"):
         await service.apply_hunks(change, [0])
@@ -378,7 +380,9 @@ async def test_concurrent_duplicate_approvals_are_serialized(approval: Approval)
         return_exceptions=True,
     )
 
-    assert sum(isinstance(result, Change) for result in results) == 1
+    applied = [result for result in results if isinstance(result, ChangeSnapshot)]
+    assert len(applied) == 1
+    assert applied[0].status is ChangeStatus.APPLIED
     assert sum(isinstance(result, InvalidPatchError) for result in results) == 1
     with Repo(approval.worktree) as worktree:
         assert len(list(worktree.iter_commits())) == 2
@@ -433,7 +437,7 @@ async def test_different_sessions_can_apply_concurrently(
     second_session = replace(
         approval,
         session=session,
-        sink=DbChangeSink(approval.sessions, change_set.id),
+        sink=DbChangeSink(SqlChangeStore(approval.sessions), change_set.id),
         worktree=approval.worktree.parent / str(session.id),
     )
     second = await second_session.propose()

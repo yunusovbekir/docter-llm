@@ -12,7 +12,7 @@ from contextlib import aclosing
 from backend.agent import Mode, Orchestrator
 from backend.services.changes import DbChangeSink
 
-sink = DbChangeSink(sessionmaker, change_set_id)
+sink = DbChangeSink(change_store, change_set_id)
 orchestrator = Orchestrator(gateway, mcp, sink, max_agent_steps=25)
 async with aclosing(orchestrator.run(history, user_message, Mode.ADD, {}, project)) as run:
     async for event in run:

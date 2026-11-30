@@ -21,6 +21,7 @@ from backend.llm import Done, LLMError, TextDelta, ToolCallRequest
 from backend.mcp_client import ToolResult
 from backend.models import Change, ChangeSet, Comment, Project, Session
 from backend.models.project import IndexStatus
+from backend.persistence.sql_changes import SqlChangeStore
 from backend.services.changes import DbChangeSink
 from backend.tests.api.test_sessions import (
     Pause,
@@ -86,7 +87,7 @@ async def review(app: FastAPI, client: AsyncClient, make_git_repo: GitRepoFactor
         db.add(change_set)
         await db.commit()
         assert change_set.id is not None
-    sink = DbChangeSink(app.state.sessionmaker, change_set.id)
+    sink = DbChangeSink(SqlChangeStore(app.state.sessionmaker), change_set.id)
     proposal = _proposal(before, after)
     assert isinstance(await sink.add(proposal), Ok)
     async with app.state.sessionmaker() as db:
@@ -260,7 +261,8 @@ async def test_approve_all_respects_prior_decisions_and_session_scope(
         db.add(other_set)
         await db.commit()
         assert other_set.id is not None
-    assert isinstance(await DbChangeSink(app.state.sessionmaker, other_set.id).add(new), Ok)
+    sink = DbChangeSink(SqlChangeStore(app.state.sessionmaker), other_set.id)
+    assert isinstance(await sink.add(new), Ok)
     url = f"/api/sessions/{review.session_id}/changes/approve-all"
 
     response = await client.post(url)

@@ -5,65 +5,68 @@ import logging
 import os
 import subprocess
 from collections.abc import Coroutine, Sequence
+from dataclasses import replace
 from pathlib import Path
+from typing import Protocol
 from uuid import uuid4
-
-from sqlalchemy.ext.asyncio import async_sessionmaker
-from sqlmodel.ext.asyncio.session import AsyncSession
 
 from backend.config import Settings
 from backend.git.patches import InvalidPatchError, filter_patch
 from backend.git.repository import GitOperationError
-from backend.models import Change, ChangeSet, Project
 from backend.models.change import ChangeStatus
+from backend.persistence.changes import ChangeNotFoundError as ChangeNotFoundError
+from backend.persistence.changes import ChangeRecords, ChangeSnapshot, ChangeStore
 from backend.persistence.sessions import SessionWorktree
-from backend.persistence.sql import SqlSessionRecords
-from backend.services.changes import ChangeNotFoundError as ChangeNotFoundError
-from backend.services.changes import get_change, get_hunks
 
 logger = logging.getLogger(__name__)
+
+
+class _ChangeRef(Protocol):
+    @property
+    def id(self) -> int | None: ...
 
 
 class GitService:
     """Own process-local session locks and isolated approval operations."""
 
-    def __init__(self, sessions: async_sessionmaker[AsyncSession], worktrees_dir: Path) -> None:
+    def __init__(self, store: ChangeStore, worktrees_dir: Path) -> None:
         """Bind database persistence and the configured session worktree directory."""
-        self._sessions = sessions
+        self._store = store
         self._worktrees_dir = worktrees_dir
         self._locks: dict[int, asyncio.Lock] = {}
 
-    async def apply_hunks(self, change: Change, hunk_indices: Sequence[int]) -> Change:
+    async def apply_hunks(self, change: _ChangeRef, hunk_indices: Sequence[int]) -> ChangeSnapshot:
         """Apply and commit selected hunks, returning the persisted review state.
 
         A failed three-way application records conflict without leaving a dirty
         worktree. Cancellation waits for Git and persistence before releasing the lock.
         """
-        if change.id is None:
+        change_id = change.id
+        if change_id is None:
             raise ChangeNotFoundError("Only persisted changes can be approved.")
-        return await _finish_on_cancel(self._apply(change.id, tuple(hunk_indices)))
+        return await _finish_on_cancel(self._apply(change_id, tuple(hunk_indices)))
 
     async def remove_worktree(self, session_id: int) -> None:
         """Remove a clean session worktree while retaining its branch and branch name."""
         await _finish_on_cancel(self._remove(session_id))
 
-    async def _apply(self, change_id: int, indices: Sequence[int]) -> Change:
-        async with self._sessions() as db:
-            change = await get_change(db, change_id)
-            change_set = await db.get(ChangeSet, change.change_set_id)
-            if change_set is None:
+    async def _apply(self, change_id: int, indices: Sequence[int]) -> ChangeSnapshot:
+        async with self._store.open() as records:
+            session_id = await records.session_id(change_id)
+            if session_id is None:
                 raise GitOperationError("The change's session no longer exists.")
-            session_id = change_set.session_id
 
-        async with self._locks.setdefault(session_id, asyncio.Lock()), self._sessions() as db:
-            change = await get_change(db, change_id)
-            session, project = await self._context(db, session_id)
-            hunks = await get_hunks(db, change_id)
+        async with (
+            self._locks.setdefault(session_id, asyncio.Lock()),
+            self._store.open() as records,
+        ):
+            change = await records.get_change(change_id)
+            session, root = await self._context(records, session_id)
+            hunks = await records.get_hunks(change_id)
             if change.status == ChangeStatus.APPLIED or any(
                 hunk.index in indices and hunk.status == ChangeStatus.APPLIED for hunk in hunks
             ):
                 raise InvalidPatchError("The selected change or hunks have already been applied.")
-            root = Path(project.path)
             patch = await asyncio.to_thread(
                 filter_patch, root, change.file_path, change.patch, indices
             )
@@ -74,41 +77,46 @@ class GitService:
                 _ensure_worktree, root, worktree, branch, session.branch_name is None
             )
             if session.branch_name is None:
-                await SqlSessionRecords(db).save_branch(session_id, branch)
+                await records.save_branch(session_id, branch)
             applied = await asyncio.to_thread(
                 _apply_and_commit, worktree, patch, change.file_path, session.mode, change.rationale
             )
-            for hunk in hunks:
-                if hunk.index in indices:
-                    hunk.status = ChangeStatus.APPLIED if applied else ChangeStatus.CONFLICT
-            change.status = (
+            decision = ChangeStatus.APPLIED if applied else ChangeStatus.CONFLICT
+            decisions = {hunk.index: decision for hunk in hunks if hunk.index in indices}
+            status = (
                 ChangeStatus.APPLIED
-                if applied and all(hunk.status == ChangeStatus.APPLIED for hunk in hunks)
+                if applied
+                and all(
+                    decisions.get(hunk.index, hunk.status) == ChangeStatus.APPLIED for hunk in hunks
+                )
                 else ChangeStatus.PARTIAL
                 if applied
                 else ChangeStatus.CONFLICT
             )
-            await db.commit()
-            return change
+            await records.save_decisions(change_id, status, decisions)
+            return replace(change, status=status)
 
     async def _remove(self, session_id: int) -> None:
-        async with self._locks.setdefault(session_id, asyncio.Lock()), self._sessions() as db:
-            session, project = await self._context(db, session_id)
+        async with (
+            self._locks.setdefault(session_id, asyncio.Lock()),
+            self._store.open() as records,
+        ):
+            session, root = await self._context(records, session_id)
             if session.branch_name is not None:
                 await asyncio.to_thread(
                     _remove_worktree,
-                    Path(project.path),
+                    root,
                     self._worktrees_dir / str(session_id),
                     session.branch_name,
                 )
 
     @staticmethod
-    async def _context(db: AsyncSession, session_id: int) -> tuple[SessionWorktree, Project]:
-        session = await SqlSessionRecords(db).worktree(session_id)
-        project = await db.get(Project, session.project_id)
-        if project is None:
+    async def _context(records: ChangeRecords, session_id: int) -> tuple[SessionWorktree, Path]:
+        session = await records.worktree(session_id)
+        path = await records.project_path(session.project_id)
+        if path is None:
             raise GitOperationError("The session's project no longer exists.")
-        return session, project
+        return session, Path(path)
 
 
 async def _finish_on_cancel[T](operation: Coroutine[None, None, T]) -> T:

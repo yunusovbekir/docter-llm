@@ -8,7 +8,6 @@ from pydantic import BaseModel, JsonValue
 
 from backend.agent.modes import Mode
 from backend.errors import DocterError
-from backend.models.changes import ChangeSetRead
 from backend.models.chat import (
     MessageRead,
     SessionCreate,
@@ -105,8 +104,6 @@ class SessionStore(Protocol):
     ) -> RunReservation:
         """Save the user message, change set, and optional revision with the running flag."""
         ...
-
-    async def get_changes(self, session_id: int) -> list[ChangeSetRead]: ...
 
     async def save_message(self, session_id: int, message: MessageWrite) -> None:
         """Append a completed message and touch the session in the same transaction."""

@@ -24,6 +24,7 @@ from backend.mcp_client import ToolResult
 from backend.models import Project, Session
 from backend.models.project import IndexStatus
 from backend.models.session import RunStatus
+from backend.persistence.sql_changes import SqlChangeStore
 from backend.persistence.sql_sessions import SqlSessionStore
 from backend.services.sessions import ChatRun, SessionService
 from backend.services.settings import SettingsService
@@ -494,8 +495,9 @@ async def test_saved_step_limit_and_proposal_events(
     assert change["proposed_content"] == "# Docs\n"
     assert change["hunks"][0]["header"] == "@@ -1 +1 @@"
     assert change["hunks"][0]["status"] == "pending"
-    fresh = SqlSessionStore(app.state.sessionmaker)
-    assert [item.model_dump(mode="json") for item in await fresh.get_changes(session_id)] == sets
+    async with SqlChangeStore(app.state.sessionmaker).open() as records:
+        persisted = await records.list_change_sets(session_id)
+    assert [item.model_dump(mode="json") for item in persisted] == sets
 
 
 async def test_changes_are_scoped_to_session_and_one_set_per_run(

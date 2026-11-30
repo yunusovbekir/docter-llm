@@ -6,9 +6,8 @@ from sqlmodel import col, delete, select, update
 from sqlmodel.ext.asyncio.session import AsyncSession
 
 from backend.agent.modes import Mode
-from backend.models import Change, ChangeHunk, ChangeSet, Comment, Message, Project, Session
+from backend.models import Change, ChangeSet, Message, Project, Session
 from backend.models.change import ChangeStatus
-from backend.models.changes import ChangeSetRead
 from backend.models.chat import (
     ChangeCounts,
     MessageRead,
@@ -29,7 +28,7 @@ from backend.persistence.sessions import (
     replay_history,
 )
 from backend.persistence.sql import SqlSessionRecords
-from backend.services.changes import get_change, list_change_sets
+from backend.persistence.sql_changes import SqlChangeRecords
 from backend.services.projects import ProjectNotFoundError
 
 
@@ -108,12 +107,7 @@ class SqlSessionStore:
 
     async def delete(self, session_id: int) -> None:
         async with self._sessions() as db:
-            change_sets = select(ChangeSet.id).where(ChangeSet.session_id == session_id)
-            changes = select(Change.id).where(col(Change.change_set_id).in_(change_sets))
-            await db.exec(delete(Comment).where(col(Comment.change_id).in_(changes)))
-            await db.exec(delete(ChangeHunk).where(col(ChangeHunk.change_id).in_(changes)))
-            await db.exec(delete(Change).where(col(Change.id).in_(changes)))
-            await db.exec(delete(ChangeSet).where(col(ChangeSet.session_id) == session_id))
+            await SqlChangeRecords(db).delete_for_session(session_id)
             await db.exec(delete(Message).where(col(Message.session_id) == session_id))
             await db.exec(delete(Session).where(col(Session.id) == session_id))
             await db.commit()
@@ -129,28 +123,12 @@ class SqlSessionStore:
             mode = Mode(row.mode)
             mode.validate_params(row.mode_params)
             history = replay_history(await _messages(db, session_id))
-            if feedback is not None:
-                parent = await get_change(db, feedback.change_id)
-                parent.status = ChangeStatus.REVISED
-                db.add(
-                    Comment(
-                        change_id=feedback.change_id,
-                        hunk_index=feedback.hunk_index,
-                        text=feedback.text,
-                    )
-                )
-            change_set = ChangeSet(session_id=session_id, run_id=run_id)
-            db.add(change_set)
+            change_set = await SqlChangeRecords(db).stage_run(session_id, run_id, feedback)
             row.run_status = RunStatus.RUNNING
             db.add(Message(session_id=session_id, role="user", content=message))
             await db.commit()
             assert change_set.id is not None
             return RunReservation(project, mode, row.mode_params, history, change_set.id)
-
-    async def get_changes(self, session_id: int) -> list[ChangeSetRead]:
-        async with self._sessions() as db:
-            await SqlSessionRecords(db).require(session_id)
-            return await list_change_sets(db, session_id)
 
     async def save_message(self, session_id: int, message: MessageWrite) -> None:
         async with self._sessions() as db:
