@@ -29,7 +29,10 @@ dev = [
     { name = "types-pyyaml", specifier = ">=6.0" },
     { name = "types-unidiff", specifier = ">=0.7.0.20260727" },
 ]
-mongodb = [{ name = "docter-mcp", extras = ["mongodb"], editable = "mcp_server" }]
+mongodb = [
+    { name = "docter", extras = ["mongodb"], editable = "backend" },
+    { name = "docter-mcp", extras = ["mongodb"], editable = "mcp_server" },
+]
 opensearch = [{ name = "docter-mcp", extras = ["opensearch"], editable = "mcp_server" }]
 postgres = [
     { name = "docter", extras = ["postgres"], editable = "backend" },
@@ -713,6 +716,9 @@ dependencies = [
 ]
 
 [package.optional-dependencies]
+mongodb = [
+    { name = "pymongo" },
+]
 postgres = [
     { name = "psycopg", extra = ["binary"] },
 ]
@@ -729,13 +735,14 @@ requires-dist = [
     { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.2" },
     { name = "pydantic", specifier = ">=2.14.3" },
     { name = "pydantic-settings", specifier = ">=2.16.3" },
+    { name = "pymongo", marker = "extra == 'mongodb'", specifier = ">=4.13" },
     { name = "sqlalchemy", extras = ["asyncio"], specifier = ">=2.1.9" },
     { name = "sqlmodel", specifier = ">=0.0.50" },
     { name = "sse-starlette", specifier = ">=3.7.0" },
     { name = "unidiff", specifier = ">=1.0.1" },
     { name = "uvicorn", extras = ["standard"], specifier = ">=0.54.0" },
 ]
-provides-extras = ["postgres"]
+provides-extras = ["mongodb", "postgres"]
 
 [[package]]
 name = "docter-contract"
