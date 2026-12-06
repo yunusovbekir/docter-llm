@@ -22,6 +22,8 @@ logger = logging.getLogger(__name__)
 
 
 class _ChangeRef(Protocol):
+    """Minimal change shape needed here: an optional persisted id."""
+
     @property
     def id(self) -> int | None: ...
 
@@ -51,6 +53,7 @@ class GitService:
         await _finish_on_cancel(self._remove(session_id))
 
     async def _apply(self, change_id: int, indices: Sequence[int]) -> ChangeSnapshot:
+        """Under the session lock, apply the hunks at `indices` and save the resulting statuses."""
         async with self._store.open() as records:
             session_id = await records.session_id(change_id)
             if session_id is None:
@@ -97,6 +100,7 @@ class GitService:
             return replace(change, status=status)
 
     async def _remove(self, session_id: int) -> None:
+        """Under the session lock, remove the session's worktree if a branch was created."""
         async with (
             self._locks.setdefault(session_id, asyncio.Lock()),
             self._store.open() as records,
@@ -112,6 +116,7 @@ class GitService:
 
     @staticmethod
     async def _context(records: ChangeRecords, session_id: int) -> tuple[SessionWorktree, Path]:
+        """Load the session's worktree info and its project's root path."""
         session = await records.worktree(session_id)
         path = await records.project_path(session.project_id)
         if path is None:
@@ -120,6 +125,7 @@ class GitService:
 
 
 async def _finish_on_cancel[T](operation: Coroutine[None, None, T]) -> T:
+    """Run `operation` to completion even if cancelled, then re-raise the cancellation."""
     task = asyncio.create_task(operation)
     cancelled = False
     while True:
@@ -138,6 +144,10 @@ async def _finish_on_cancel[T](operation: Coroutine[None, None, T]) -> T:
 def _git(
     root: Path, *args: str, patch: str | None = None, check: bool = True
 ) -> subprocess.CompletedProcess[bytes]:
+    """Run a sandboxed git command in `root` (hooks, signing and GIT_* env disabled).
+
+    `patch` is piped to stdin; with `check=False` a non-zero exit is returned, not raised.
+    """
     try:
         result = subprocess.run(
             [
@@ -170,6 +180,10 @@ def _git(
 
 
 def _ensure_worktree(root: Path, worktree: Path, branch: str, create_branch: bool) -> str:
+    """Create the session worktree if missing and validate it, returning the actual branch name.
+
+    With `create_branch`, a new branch is made (suffixed if the name is already taken).
+    """
     if worktree.is_symlink():
         raise GitOperationError("A session worktree must not be a symlink.")
     root, worktree = root.resolve(), worktree.resolve()
@@ -192,6 +206,7 @@ def _ensure_worktree(root: Path, worktree: Path, branch: str, create_branch: boo
 
 
 def _check_worktree(root: Path, worktree: Path, branch: str) -> None:
+    """Raise unless `worktree` is a separate checkout of the same repo on `branch`."""
     if worktree.is_symlink() or worktree.resolve().is_relative_to(root.resolve()):
         raise GitOperationError("A session worktree must be separate from the user's working tree.")
     actual_root = Path(_git(worktree, "rev-parse", "--show-toplevel").stdout.decode().strip())
@@ -205,6 +220,11 @@ def _check_worktree(root: Path, worktree: Path, branch: str) -> None:
 def _apply_and_commit(
     worktree: Path, patch: str, file_path: str, mode: str, rationale: str
 ) -> bool:
+    """Apply `patch` (falling back to 3-way) and commit it; return False on conflict.
+
+    On conflict or commit failure the file is restored so the worktree stays clean.
+    `mode` and `rationale` form the commit message.
+    """
     if _git(worktree, "status", "--porcelain", "--untracked-files=all").stdout:
         raise GitOperationError("The session worktree has uncommitted changes; resolve them first.")
     # Recheck paths in the isolated checkout, which may have changed since proposal time.
@@ -246,6 +266,7 @@ def _apply_and_commit(
 
 
 def _remove_worktree(root: Path, worktree: Path, branch: str) -> None:
+    """Validate and remove the worktree directory if it exists; the branch is kept."""
     if not worktree.exists():
         return
     _check_worktree(root, worktree, branch)
